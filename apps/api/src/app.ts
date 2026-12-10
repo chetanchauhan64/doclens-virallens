@@ -2,12 +2,16 @@ import express from "express";
 import helmet from "helmet";
 import { checkDatabase } from "@doclens/core/migrate";
 import type { Config } from "@doclens/core/config";
+import { authRoutes } from "./routes/auth.js";
+import { errors, missing, requestPolicy } from "./middleware/http.js";
 import type { Database } from "@doclens/core/db";
 
 export function createApp(db: Database, settings: Config) {
   const app = express();
   app.disable("x-powered-by");
   app.use(helmet());
+  app.use(requestPolicy(settings.APP_ORIGIN));
+  app.use(express.json({ limit: "12kb" }));
   app.get("/health/live", (_req, res) => { res.json({ status: "ok" }); });
   app.get("/health/ready", async (_req, res) => {
     try {
@@ -17,5 +21,8 @@ export function createApp(db: Database, settings: Config) {
       res.status(503).json({ status: "unavailable" });
     }
   });
+  app.use("/api/v1/auth", authRoutes(db, settings.COOKIE_SECURE));
+  app.use((_req, _res, next) => next(missing()));
+  app.use(errors);
   return app;
 }
