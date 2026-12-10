@@ -410,3 +410,11 @@ Residual risks: model can still misread valid evidence; PDF table/reading order 
 - pgvector: https://github.com/pgvector/pgvector — exact search, distance operators and hybrid search guidance.
 - Mozilla PDF.js Node example: https://github.com/mozilla/pdf.js/blob/master/examples/node/getinfo.mjs — page text extraction; table reconstruction is custom work.
 - OpenAI API data controls: https://developers.openai.com/api/docs/guides/your-data — verify provider processing/retention and endpoint configuration before deployment.
+
+## Release verification status
+
+December 11, 2026. The project has a three-pane DocLens workspace with sources, citation-grounded chat, and a research desk. Manual notes and saved answers are owner scoped and removed atomically when their corpus revision changes. Partial answers identify missing parts of the question. The web listener derives visitor IPs and the API records sanitized request and token metrics.
+
+Compose startup, the automated regression suites, upload acknowledgement, and the deterministic evaluation were verified. Live OpenAI evaluation reached the embedding endpoint and stopped at HTTP 429 `AI_QUOTA`. The live-model release gate remains open. The README, evaluation report, AI usage record, and captioned demo are ready for submission with the Git history.
+
+[Evaluation and live-run details](docs/evaluation.md) · [Submission demo](docs/demo.md)
