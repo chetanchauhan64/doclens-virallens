@@ -3,14 +3,15 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type FormEvent } from "react";
 import { useSearchParams } from "next/navigation";
 import {
-  ArrowDownToLine, ArrowUp, BookOpen, FileText, FolderOpen, LoaderCircle, LogOut, MessageSquarePlus, Plus, ScanText, ShieldCheck, Upload, X,
+  ArrowDownToLine, ArrowUp, BookOpen, FileText, FolderOpen, Layers3, LoaderCircle, LogOut, MessagesSquare, Pin, Plus, RefreshCw, ScanText, ShieldCheck, Upload, X,
 } from "lucide-react";
-import type { Answer, Chat, ChatList, Conversation, DocumentInfo, Library, Message, Source, User } from "@doclens/shared";
+import type { Answer, Chat, ChatList, Conversation, DocumentInfo, Library, Message, Note, NoteList, Source, User } from "@doclens/shared";
 import { api, ApiFailure } from "../lib/api";
 import { transfer, type Uploaded } from "../lib/upload";
 import { Brand } from "./brand";
 import { LibraryPanel, fileUrl } from "./library";
 import { Panel } from "./panel";
+import { ResearchDesk } from "./research-desk";
 
 type Action = { kind: "upload"; document: DocumentInfo | null } | { kind: "delete"; document: DocumentInfo } | { kind: "delete-chat"; id: string };
 
@@ -20,7 +21,7 @@ const spot = (source: Source) => "page" in source ? "Page " + source.page :
   source.lineStart === source.lineEnd ? "Line " + source.lineStart : "Lines " + source.lineStart + "–" + source.lineEnd;
 const currentChat = () => new URLSearchParams(window.location.search).get("chat");
 
-const narrowQuery = "(max-width: 850px)";
+const narrowQuery = "(max-width: 1020px)";
 function subscribeToWidth(change: () => void) {
   const query = window.matchMedia(narrowQuery);
   query.addEventListener("change", change);
@@ -35,6 +36,12 @@ export function Workspace({ user }: { user: User }) {
   const chatId = search.get("chat");
   const [library, setLibrary] = useState<Library>({ documents: [], corpusRevision: user.corpusRevision });
   const [chats, setChats] = useState<Chat[]>([]);
+  const [notes, setNotes] = useState<Note[]>([]);
+  const [deskOpen, setDeskOpen] = useState(false);
+  const [noteEditor, setNoteEditor] = useState<{ id?: string; title: string; body: string } | null>(null);
+  const [noteError, setNoteError] = useState("");
+  const [noteWorking, setNoteWorking] = useState(false);
+  const [pinning, setPinning] = useState<string | null>(null);
   const [selection, setSelection] = useState<string[] | null>(null);
   const [conversation, setConversation] = useState<Conversation | null>(null);
   const [source, setSource] = useState<Source | null>(null);
@@ -57,12 +64,16 @@ export function Workspace({ user }: { user: User }) {
   const messagesEnd = useRef<HTMLDivElement>(null);
   const sourceTrigger = useRef<HTMLButtonElement | null>(null);
   const sourceClose = useRef<HTMLButtonElement>(null);
+  const sourceLoad = useRef(0);
+  const composer = useRef<HTMLTextAreaElement>(null);
+  const scrollToMessage = useRef<string | null>(null);
   const channel = useRef<BroadcastChannel | null>(null);
   const asking = useRef(false);
 
   const selectChat = useCallback((id: string | null, replace = false) => {
     window.history[replace ? "replaceState" : "pushState"](null, "", id ? "/app?chat=" + encodeURIComponent(id) : "/app");
     setConversation(null);
+    sourceLoad.current++;
     setSource(null);
     setContext("");
     setError("");
@@ -73,15 +84,20 @@ export function Workspace({ user }: { user: User }) {
     revision.current = next;
     selectChat(null, true);
     setChats([]);
-    setNotice("Your library changed. Previous chats and citations were cleared.");
+    setNotes([]);
+    setNoteEditor(null);
+    setNotice("Your sources changed. Previous chats and notes were cleared.");
     setLibrary((current) => ({ ...current, corpusRevision: next }));
   }, [selectChat]);
 
   const signedOut = useCallback(() => {
     revision.current = Number.MAX_SAFE_INTEGER;
     setConversation(null);
+    sourceLoad.current++;
     setSource(null);
     setChats([]);
+    setNotes([]);
+    setNoteEditor(null);
     setLibrary({ documents: [], corpusRevision: revision.current });
     window.location.replace("/login");
   }, []);
@@ -91,14 +107,17 @@ export function Workspace({ user }: { user: User }) {
     const epoch = libraryEpoch.current;
     const work = (async () => {
       try {
-        const [docs, history] = await Promise.all([api<Library>("/documents"), api<ChatList>("/chats")]);
+        const [docs, history, notebook] = await Promise.all([
+          api<Library>("/documents"), api<ChatList>("/chats"), api<NoteList>("/notes"),
+        ]);
         if (epoch !== libraryEpoch.current) return;
-        invalidate(Math.max(docs.corpusRevision, history.corpusRevision));
+        invalidate(Math.max(docs.corpusRevision, history.corpusRevision, notebook.corpusRevision));
         if (docs.corpusRevision === revision.current) {
           setLibrary(docs);
           setSelection((current) => current?.filter((id) => docs.documents.some((doc) => doc.id === id && doc.status === "ready")) ?? null);
         }
         if (history.corpusRevision === revision.current) setChats(history.chats);
+        if (notebook.corpusRevision === revision.current) setNotes(notebook.notes);
         setLibraryError("");
         pollBackoff.current = 0;
       } catch (error) {
@@ -167,7 +186,18 @@ export function Workspace({ user }: { user: User }) {
 
   const visibleChat = conversation?.chat.id === chatId && conversation.corpusRevision === library.corpusRevision ? conversation : null;
   const allMessages = visibleChat?.messages ?? [];
-  useEffect(() => { if (pending || allMessages.length) messagesEnd.current?.scrollIntoView({ block: "nearest" }); }, [pending, allMessages.length]);
+  useEffect(() => {
+    if (scrollToMessage.current) {
+      const element = document.getElementById("answer-" + scrollToMessage.current);
+      if (element) {
+        element.scrollIntoView({ block: "nearest" });
+        element.focus({ preventScroll: true });
+        scrollToMessage.current = null;
+        return;
+      }
+    }
+    if (pending || allMessages.length) messagesEnd.current?.scrollIntoView({ block: "nearest" });
+  }, [pending, allMessages.length, chatId]);
 
   function report(caught: unknown, local = false) {
     if (caught instanceof ApiFailure) {
@@ -178,9 +208,8 @@ export function Workspace({ user }: { user: User }) {
     (local ? setActionError : setError)(message(caught));
   }
 
-  async function ask(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const text = question.trim();
+  async function send(prompt: string) {
+    const text = prompt.trim();
     if (!text || asking.current || !selectedCount) return;
     setError("");
     setNotice("");
@@ -217,12 +246,15 @@ export function Workspace({ user }: { user: User }) {
   }
 
   function inspect(cited: Source, trigger: HTMLButtonElement) {
+    sourceLoad.current++;
     setContext("");
+    setDeskOpen(false);
     sourceTrigger.current = trigger;
     setSource(cited);
   }
 
   function closeSource() {
+    sourceLoad.current++;
     setSource(null);
     setContext("");
     requestAnimationFrame(() => sourceTrigger.current?.focus());
@@ -241,10 +273,11 @@ export function Workspace({ user }: { user: User }) {
   async function sourceContext() {
     if (!source) return;
     const at = revision.current;
+    const load = ++sourceLoad.current;
     try {
       const fresh = await api<Omit<Source, "number">>("/sources/" + source.chunkId);
-      if (at === revision.current) setContext(fresh.quote);
-    } catch (caught) { report(caught); }
+      if (at === revision.current && load === sourceLoad.current) setContext(fresh.quote);
+    } catch (caught) { if (load === sourceLoad.current) report(caught); }
   }
 
   function show(action: Action) {
@@ -253,6 +286,7 @@ export function Workspace({ user }: { user: User }) {
     setProgress(null);
     setAction(action);
     setLibraryOpen(false);
+    setDeskOpen(false);
   }
 
   async function save(event: FormEvent<HTMLFormElement>) {
@@ -269,7 +303,7 @@ export function Workspace({ user }: { user: User }) {
           corpusRevision: result.corpusRevision,
           documents: [result.document, ...current.documents.filter((doc) => doc.id !== result.document.id)],
         });
-        setNotice(action.document ? "Replacement received. The previous version and chats were removed." : "Upload received. DocLens is indexing your document.");
+        setNotice(action.document ? "Replacement received. The previous version, chats, and notes were removed." : "Upload received. DocLens is indexing your document.");
       } else if (action.kind === "delete") {
         const result = await api<{ corpusRevision: number }>("/documents/" + action.document.id + "?expectedVersion=" + action.document.version, "DELETE");
         libraryEpoch.current++;
@@ -277,7 +311,7 @@ export function Workspace({ user }: { user: User }) {
         setLibrary((current) => ({
           ...current, documents: current.documents.filter((doc) => doc.id !== action.document.id),
         }));
-        setNotice("Document and previous chats deleted.");
+        setNotice("Document, previous chats, and notes deleted.");
       } else if (action.kind === "delete-chat") {
         await api("/chats/" + action.id, "DELETE");
         if (currentChat() === action.id) selectChat(null, true);
@@ -313,10 +347,96 @@ export function Workspace({ user }: { user: User }) {
     });
   }
 
+  async function refreshWorkspace() {
+    libraryEpoch.current++;
+    channel.current?.postMessage({ type: "library" });
+    await syncFlight.current;
+    await sync();
+  }
+
+  function addNote() {
+    setNoteError("");
+    setDeskOpen(false);
+    setNoteEditor({ title: "", body: "" });
+  }
+
+  async function openNote(note: Note) {
+    if (note.chatId && note.messageId) {
+      if (asking.current) return;
+      scrollToMessage.current = note.messageId;
+      setDeskOpen(false);
+      if (currentChat() !== note.chatId) selectChat(note.chatId);
+      else {
+        const element = document.getElementById("answer-" + note.messageId);
+        element?.scrollIntoView({ block: "nearest" });
+        element?.focus({ preventScroll: true });
+        scrollToMessage.current = null;
+      }
+      return;
+    }
+    const at = revision.current;
+    try {
+      const opened = await api<Note & { body: string }>("/notes/" + note.id);
+      if (at !== revision.current) return;
+      setDeskOpen(false);
+      setNoteError("");
+      setNoteEditor({ id: note.id, title: opened.title, body: opened.body });
+    } catch (caught) { report(caught); }
+  }
+
+  async function storeNote(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!noteEditor || noteWorking || !noteEditor.title.trim() || !noteEditor.body.trim()) return;
+    setNoteWorking(true);
+    setNoteError("");
+    try {
+      const { id, ...draft } = noteEditor;
+      await api(id ? "/notes/" + id : "/notes", id ? "PUT" : "POST", { ...draft, corpusRevision: revision.current });
+      setNoteEditor(null);
+      await refreshWorkspace();
+    } catch (caught) {
+      if (caught instanceof ApiFailure && (caught.status === 401 || caught.status === 409)) report(caught);
+      else setNoteError(message(caught));
+    } finally { setNoteWorking(false); }
+  }
+
+  async function deleteNote(id: string) {
+    if (noteWorking) return;
+    setNoteWorking(true);
+    setNoteError("");
+    try {
+      await api("/notes/" + id + "?corpusRevision=" + revision.current, "DELETE");
+      setNoteEditor(null);
+      await refreshWorkspace();
+    } catch (caught) {
+      if (caught instanceof ApiFailure && (caught.status === 401 || caught.status === 409)) report(caught);
+      else setNoteError(message(caught));
+    } finally { setNoteWorking(false); }
+  }
+
+  async function togglePin(answer: Answer) {
+    if (pinning || answer.corpusRevision !== revision.current) return;
+    const note = notes.find(({ messageId }) => messageId === answer.messageId);
+    setPinning(answer.messageId);
+    try {
+      if (note) await api("/notes/" + note.id + "?corpusRevision=" + answer.corpusRevision, "DELETE");
+      else await api("/notes/pin", "POST", { messageId: answer.messageId, corpusRevision: answer.corpusRevision });
+      await refreshWorkspace();
+    } catch (caught) { report(caught); }
+    finally { setPinning(null); }
+  }
+
+  function research(prompt: string) {
+    if (!selectedCount || asking.current) return;
+    setDeskOpen(false);
+    setQuestion(prompt);
+    void send(prompt);
+  }
+
   const readyCount = library.documents.filter((doc) => doc.status === "ready").length;
   const selectedCount = selection?.length ?? readyCount;
   const libraryProps = {
-    documents: library.documents, chats, chatId, selection, onToggle: toggle, onAll: () => setSelection(null),
+    documents: library.documents, chats, chatId, selection, onToggle: toggle, onAll: (enabled: boolean) => setSelection(enabled ? null : []),
     onChat: (id: string | null) => { if (asking.current) return; selectChat(id); setQuestion(""); setLibraryOpen(false); },
     onUpload: () => show({ kind: "upload", document: null }), onRetry: retry,
     onReplace: (document: DocumentInfo) => show({ kind: "upload", document }),
@@ -331,19 +451,31 @@ export function Workspace({ user }: { user: User }) {
       <button className="text-button" type="button" onClick={() => void sourceContext()}>Show retrieved context</button>}
     <a className="secondary source-download" href={fileUrl(source)}><ArrowDownToLine size={16} /> Download original</a>
   </>;
+  const desk = <ResearchDesk notes={notes} onAdd={addNote} onOpen={(note) => void openNote(note)} onPrompt={research}
+    hasSources={!!selectedCount} busy={!!pending} />;
   const title = action?.kind === "delete" ? "Delete document?" : action?.kind === "delete-chat" ? "Delete chat?" :
     action?.document ? "Replace document" : "Upload document";
 
   return <div className="workspace">
     <header className="workspace-header">
-      <div className="header-brand"><button type="button" className="icon-button mobile-library" aria-label="Open library" onClick={() => setLibraryOpen(true)}><FolderOpen size={21} /></button><Brand href="/app" /></div>
-      <div className="header-user"><span title={user.email}>{user.email}</span><button type="button" className="icon-button" title="Sign out" aria-label="Sign out" onClick={() => void logout()}><LogOut size={18} /></button></div>
+      <div className="header-brand">
+        <button type="button" className="icon-button mobile-library" aria-label="Open library" onClick={() => setLibraryOpen(true)}><FolderOpen size={21} /></button>
+        <Brand href="/app" /><span className="workspace-name">Document workspace</span>
+      </div>
+      <div className="header-user">
+        <button type="button" className="icon-button mobile-desk" aria-label="Open research desk" onClick={() => setDeskOpen(true)}><Layers3 size={20} /></button>
+        <span className="profile-badge" title={user.email} aria-label={user.email}>{user.email[0]?.toUpperCase()}</span>
+        <button type="button" className="icon-button" title="Sign out" aria-label="Sign out" onClick={() => void logout()}><LogOut size={18} /></button>
+      </div>
     </header>
-    <div className="workspace-grid" data-source={Boolean(source)}>
+    <div className="workspace-grid">
       <aside className="sidebar" aria-label="Workspace library"><LibraryPanel {...libraryProps} /></aside>
       <main className="conversation" id="main-content">
-        <div className="conversation-top"><div><MessageSquarePlus aria-hidden="true" size={19} /><h1>{visibleChat?.chat.title ?? "New conversation"}</h1></div>
-          <button type="button" className="secondary compact" disabled={!!pending} onClick={() => libraryProps.onChat(null)}><Plus size={16} /> New chat</button></div>
+        <div className="conversation-top">
+          <div><MessagesSquare aria-hidden="true" size={19} /><h1 title={visibleChat?.chat.title}>{visibleChat?.chat.title ?? "Chat"}</h1></div>
+          <div className="conversation-actions"><button type="button" className="icon-button" title="Refresh workspace" aria-label="Refresh workspace" onClick={() => void sync()}><RefreshCw size={17} /></button>
+            <button type="button" className="secondary compact" disabled={!!pending} onClick={() => libraryProps.onChat(null)}><Plus size={16} /> New chat</button></div>
+        </div>
         <div className="conversation-body">
           {(notice || libraryError) && <div className="notice" role="status">{libraryError || notice}<button type="button" className="icon-button" onClick={() => setNotice("")} aria-label="Dismiss notification" disabled={!!libraryError}><X size={15} /></button></div>}
           <div className="transcript" aria-label="Messages" aria-live="polite">
@@ -352,46 +484,67 @@ export function Workspace({ user }: { user: User }) {
               <h2>Ask your documents</h2>
               <p>Find details in your files and check the original passages behind each answer.</p>
               {!readyCount && <button type="button" className="primary" onClick={libraryProps.onUpload}><Plus size={17} /> Upload a document</button>}
-              {!!readyCount && <div className="starters">{starters.map((starter) =>
-                <button type="button" key={starter} onClick={() => setQuestion(starter)}><BookOpen size={15} />{starter}</button>)}</div>}
+
             </div>}
-            {allMessages.map((item) => <ChatMessage key={item.id} item={item} inspect={inspect} />)}
+            {allMessages.map((item) => <ChatMessage key={item.id} item={item} inspect={inspect}
+              pinned={notes.some(({ messageId }) => messageId === item.id)} saving={pinning === item.id} onPin={(answer) => void togglePin(answer)} />)}
             {pending && <><div className="question-bubble">{pending}</div><p className="thinking"><LoaderCircle size={18} className="animate-spin" /> Checking your documents…</p></>}
             <div ref={messagesEnd} />
           </div>
         </div>
         <div className="composer-area">
           {error && <p role="alert" className="error composer-error">{error}</p>}
-          <form className="composer" onSubmit={ask}>
-            <textarea aria-label="Ask a question" rows={2} placeholder="Ask a question about your documents…" maxLength={2000} value={question}
+          <form className="composer" onSubmit={(event) => { event.preventDefault(); void send(question); }}>
+            <textarea ref={composer} aria-label="Ask a question" rows={2} placeholder="Ask a question about your documents…" maxLength={2000} value={question}
               onChange={(event) => setQuestion(event.target.value)} onKeyDown={(event) => {
                 if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); event.currentTarget.form?.requestSubmit(); }
               }} />
+            {!!readyCount && !pending && <div className="starters">{starters.map((starter) =>
+              <button type="button" key={starter} onClick={() => { setQuestion(starter); composer.current?.focus(); }}><BookOpen size={14} />{starter}</button>)}</div>}
             <div className="composer-row"><span><FileText size={16} />{selectedCount ? (selection === null ? "All ready documents" : selectedCount + " selected") + " · " + readyCount + " ready" : "Select a ready document"}</span>
               <button className="send" aria-label="Send question" type="submit" disabled={!!pending || !question.trim() || !selectedCount}><ArrowUp size={19} /></button></div>
           </form>
           <p className="composer-note"><ShieldCheck size={14} /> Check cited passages before acting on an answer.</p>
         </div>
       </main>
-      {source && !narrow && <aside className="source-desktop" aria-label="Source inspector">
-        <div className="panel-top"><h2>Source {source.number}</h2><button type="button" className="icon-button" onClick={closeSource} aria-label="Close source" ref={sourceClose}><X size={19} /></button></div>
-        <div className="source-body">{sourceBody}</div>
+      {!narrow && <aside className="research-panel" aria-label={source ? "Source inspector" : "Research desk"}>
+        {source ? <>
+          <div className="panel-top"><h2>Source {source.number}</h2><button type="button" className="icon-button" onClick={closeSource} aria-label="Close source" ref={sourceClose}><X size={19} /></button></div>
+          <div className="source-body">{sourceBody}</div>
+        </> : <>
+          <div className="panel-top research-heading"><h2><Layers3 size={18} aria-hidden="true" /> Research desk</h2></div>
+          {desk}
+        </>}
       </aside>}
     </div>
     {libraryOpen && <Panel title="Workspace library" onClose={() => setLibraryOpen(false)} side="library"><LibraryPanel {...libraryProps} /></Panel>}
+    {deskOpen && narrow && <Panel title="Research desk" onClose={() => setDeskOpen(false)} side="source">{desk}</Panel>}
     {source && narrow && <Panel title={"Source " + source.number} onClose={closeSource} side="source"><div className="source-body">{sourceBody}</div></Panel>}
+    {noteEditor && <Panel title={noteEditor.id ? "Edit note" : "Add note"} onClose={() => { if (!noteWorking) setNoteEditor(null); }} side="modal">
+      <form className="action-form note-form" onSubmit={storeNote}>
+        <label>Title<input value={noteEditor.title} maxLength={120} required onChange={(event) => setNoteEditor({ ...noteEditor, title: event.target.value })} /></label>
+        <label>Note<textarea rows={5} value={noteEditor.body} maxLength={4000} required onChange={(event) => setNoteEditor({ ...noteEditor, body: event.target.value })} /></label>
+        <p className="privacy-copy">Notes are private and clear when the searchable sources change.</p>
+        {noteError && <p className="error" role="alert">{noteError}</p>}
+        <div className="action-buttons">
+          {noteEditor.id && <button className="text-button error note-delete" type="button" disabled={noteWorking} onClick={() => void deleteNote(noteEditor.id!)}>Delete note</button>}
+          <button className="secondary" type="button" disabled={noteWorking} onClick={() => setNoteEditor(null)}>Cancel</button>
+          <button className="primary" disabled={noteWorking || !noteEditor.title.trim() || !noteEditor.body.trim()}>{noteWorking ? "Working…" : "Save note"}</button>
+        </div>
+      </form>
+    </Panel>}
     {action && <Panel title={title} onClose={() => { if (!working) setAction(null); }} side="modal">
       <form className="action-form" onSubmit={save}>
         {action.kind === "upload" ? <>
-          <p>{action.document ? "Replace “" + action.document.name + "”? The current file, searchable data, and all chats are removed as soon as the replacement is accepted." :
-            "Choose a text-based PDF or UTF-8 TXT file (up to 20 MB). When it is ready, the workspace clears earlier chats and citations."}</p>
+          <p>{action.document ? "Replace “" + action.document.name + "”? The current file, searchable data, and all chats and notes are removed as soon as the replacement is accepted." :
+            "Choose a text-based PDF or UTF-8 TXT file (up to 20 MB). When it is ready, the workspace clears earlier chats and notes."}</p>
           <p className="privacy-copy">OpenAI processes extracted text for indexing and selected passages and questions for answers. Provider retention depends on your API project. Use synthetic or nonconfidential files in this take-home.</p>
           <label className="pick-file"><Upload size={18} /><span>{file?.name ?? "Choose PDF or TXT"}</span><input type="file" aria-label="Choose PDF or TXT" accept=".pdf,.txt,application/pdf,text/plain" disabled={working} onChange={(event) => setFile(event.target.files?.[0] ?? null)} /></label>
           {working && <div role="status"><progress max={100} value={progress ?? undefined} /> {progress === null ? "Uploading…" : progress === 100 ? "Saving upload…" : progress + "%"}</div>}
         </> : action.kind === "delete" ? <>
-          <p>Delete “{action.document.name}”? This permanently removes its original file, searchable data, indexing job, and all workspace chats.</p>
+          <p>Delete “{action.document.name}”? This permanently removes its original file, searchable data, indexing job, and all workspace chats and notes.</p>
           <p className="privacy-copy">Downloaded files, provider retention, and database backups or WAL may outlast deletion.</p>
-        </> : <p>This conversation and its messages will be removed from your workspace.</p>}
+        </> : <p>This conversation, its messages, and any saved answers from it will be removed.</p>}
         {actionError && <p className="error" role="alert">{actionError}</p>}
         <div className="action-buttons"><button className="secondary" type="button" disabled={working} onClick={() => setAction(null)}>Cancel</button>
           <button className={action.kind === "upload" ? "primary" : "danger"} disabled={working || action.kind === "upload" && !file}>
@@ -402,9 +555,12 @@ export function Workspace({ user }: { user: User }) {
   </div>;
 }
 
-function ChatMessage({ item, inspect }: { item: Message; inspect: (source: Source, trigger: HTMLButtonElement) => void }) {
+function ChatMessage({ item, inspect, pinned, saving, onPin }: {
+  item: Message; inspect: (source: Source, trigger: HTMLButtonElement) => void;
+  pinned: boolean; saving: boolean; onPin: (answer: Answer) => void;
+}) {
   if (item.role === "user") return <div className="question-bubble">{item.question}</div>;
-  return <article className="answer">
+  return <article className="answer" id={"answer-" + item.messageId} tabIndex={-1}>
     <span className="answer-icon"><ScanText size={17} /></span>
     <div>
       <h2>DocLens</h2>
@@ -414,6 +570,9 @@ function ChatMessage({ item, inspect }: { item: Message; inspect: (source: Sourc
           onClick={(event) => inspect(source, event.currentTarget)}>[{number}]</button>;
       })}</p>)}
       {item.explanation && <p className="answer-note">{item.explanation}</p>}
+      {!!item.claims.length && <button type="button" className="pin-answer" aria-pressed={pinned} disabled={saving} onClick={() => onPin(item)}>
+        <Pin size={14} /> {pinned ? "Saved to notes" : "Save to notes"}
+      </button>}
     </div>
   </article>;
 }

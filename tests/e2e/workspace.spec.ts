@@ -112,3 +112,61 @@ test("E02/S04: mobile drawers, keyboard focus, no horizontal overflow and escape
   await expect(page.getByText("The markup sample is <b>ember</b>.", { exact: true })).toBeVisible();
   await expect(page.locator(".answer b")).toHaveCount(0);
 });
+
+test("research desk keeps editable notes and saved answers until the corpus changes", async ({ page }) => {
+  await signup(page, "browser-desk@example.test");
+  await upload(page, "desk-policy.pdf", policy(30));
+  await expect(page.getByRole("checkbox", { name: "Use desk-policy.pdf" })).toBeChecked();
+  const desk = page.getByRole("complementary", { name: "Research desk" });
+  await desk.getByRole("button", { name: "Add note" }).click();
+  const noteDialog = page.getByRole("dialog", { name: "Add note" });
+  await noteDialog.getByLabel("Title").fill("Follow-up plan");
+  await noteDialog.getByRole("textbox", { name: "Note", exact: true }).fill("Review the internal procedures.");
+  await noteDialog.getByRole("button", { name: "Save note" }).click();
+  await expect(desk.getByRole("button", { name: /Follow-up plan/ })).toBeVisible();
+  await page.reload();
+  await desk.getByRole("button", { name: /Follow-up plan/ }).click();
+  const editDialog = page.getByRole("dialog", { name: "Edit note" });
+  await editDialog.getByLabel("Title").fill("Reviewed plan");
+  await editDialog.getByRole("button", { name: "Save note" }).click();
+  await expect(desk.getByRole("button", { name: /Reviewed plan/ })).toBeVisible();
+
+  await ask(page, "What is the notice period?");
+  const transcript = page.getByLabel("Messages");
+  await expect(transcript.getByText("The notice period is 30 days.", { exact: true })).toBeVisible();
+  await transcript.getByRole("button", { name: "Save to notes" }).click();
+  await expect(desk.getByRole("button", { name: /Saved answer/ })).toBeVisible();
+  await page.getByRole("button", { name: "New chat", exact: true }).click();
+  await desk.getByRole("button", { name: /Saved answer/ }).click();
+  await expect(transcript.getByText("The notice period is 30 days.", { exact: true })).toBeVisible();
+  await desk.getByRole("button", { name: /Briefing/ }).click();
+  await expect(transcript.getByText("Summarize the key points in the selected documents and cite the supporting passages.")).toBeVisible();
+  await expect(transcript.getByText("The notice period is 30 days.", { exact: true })).toHaveCount(2);
+
+  await page.getByRole("button", { name: "Actions for desk-policy.pdf" }).click();
+  await page.getByRole("button", { name: "Delete document", exact: true }).click();
+  await page.getByRole("dialog", { name: "Delete document?" }).getByRole("button", { name: "Delete document", exact: true }).click();
+  await expect(desk.getByRole("button", { name: /Reviewed plan|Saved answer/ })).toHaveCount(0);
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.getByRole("button", { name: "Open research desk" }).click();
+  const mobileDesk = page.getByRole("dialog", { name: "Research desk" });
+  await expect(mobileDesk.getByRole("button", { name: /Briefing/ })).toBeDisabled();
+  await page.keyboard.press("Escape");
+  await expect(mobileDesk).toBeHidden();
+});
+
+test("same-origin web server strips browser-supplied IP headers before throttling", async ({ request }) => {
+  const statuses = [];
+  for (let i = 1; i <= 32; i++) {
+    const response = await request.post("/api/v1/auth/login", {
+      data: {}, headers: {
+        Origin: "http://127.0.0.1:3100",
+        "X-DocLens-Client-IP": "192.0.2." + i, "X-Forwarded-For": "198.51.100." + i, "X-Real-IP": "203.0.113." + i,
+      },
+    });
+    statuses.push(response.status());
+  }
+  expect(statuses[0]).toBe(422);
+  expect(statuses[31]).toBe(429);
+});

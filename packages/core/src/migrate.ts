@@ -22,7 +22,7 @@ export async function migrate(db: Database, model: string) {
 
 export async function checkDatabase(db: Pick<Database, "query">, model: string) {
   const result = await db.query(
-    "SELECT 1 FROM schema_migrations m CROSS JOIN embedding_profile p WHERE m.name = '001_initial.sql' AND p.model = $1 AND p.dimensions = 1536",
+    "SELECT 1 FROM schema_migrations m CROSS JOIN embedding_profile p WHERE m.name = '002_notes.sql' AND p.model = $1 AND p.dimensions = 1536",
     [model],
   );
   if (!result.rowCount) throw new Error("Apply migrations and use the configured embedding model. Model changes require reindexing.");

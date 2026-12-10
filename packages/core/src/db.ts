@@ -34,5 +34,6 @@ export async function invalidateCorpus(client: PoolClient, owner: string) {
     "UPDATE users SET corpus_revision = corpus_revision + 1 WHERE id = $1 RETURNING corpus_revision", [owner],
   );
   await client.query("DELETE FROM chats WHERE owner_id = $1", [owner]);
+  await client.query("DELETE FROM notes WHERE owner_id = $1", [owner]);
   return Number(rows[0]?.corpus_revision);
 }

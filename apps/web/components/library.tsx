@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { ChevronDown, Download, FileText, FolderOpen, History, Plus, RotateCw, Search, Trash2, Upload } from "lucide-react";
+import { ChevronDown, Download, FileText, FolderOpen, History, LockKeyhole, Plus, RotateCw, Search, Trash2, Upload } from "lucide-react";
 import { ingestionErrors, type Chat, type DocumentInfo } from "@doclens/shared";
 
 export const fileUrl = (item: { documentId: string; version: number }) =>
@@ -9,7 +9,7 @@ export const fileUrl = (item: { documentId: string; version: number }) =>
 
 type LibraryProps = {
   documents: DocumentInfo[]; chats: Chat[]; chatId: string | null; selection: string[] | null;
-  onToggle: (id: string) => void; onAll: () => void; onChat: (id: string | null) => void;
+  onToggle: (id: string) => void; onAll: (enabled: boolean) => void; onChat: (id: string | null) => void;
   onUpload: () => void; onRetry: (doc: DocumentInfo) => void; onReplace: (doc: DocumentInfo) => void;
   onDelete: (doc: DocumentInfo) => void; onDeleteChat: (id: string) => void;
 };
@@ -24,22 +24,25 @@ export function LibraryPanel(props: LibraryProps) {
   const visible = documents.filter((doc) => doc.name.toLowerCase().includes(search.trim().toLowerCase()));
   return <div className="library-content">
     <div className="library-tabs" aria-label="Sidebar views">
-      <button type="button" aria-pressed={tab === "library"} onClick={() => setTab("library")}><FolderOpen size={16} /> Library</button>
-      <button type="button" aria-pressed={tab === "chats"} onClick={() => setTab("chats")}><History size={16} /> Chats</button>
+      <button type="button" aria-pressed={tab === "library"} onClick={() => setTab("library")}><FolderOpen size={16} /> Sources</button>
+      <button type="button" aria-pressed={tab === "chats"} onClick={() => setTab("chats")}><History size={16} /> History</button>
     </div>
     {tab === "library" ? <>
-      <div className="library-heading"><h2>Documents <span>{documents.length}</span></h2><button type="button" className="icon-button" title="Upload document" aria-label="Upload document" onClick={props.onUpload}><Plus size={20} /></button></div>
+      <button type="button" className="secondary add-source" aria-label="Upload document" onClick={props.onUpload}><Plus size={18} /> Add source</button>
       {documents.length > 0 && <>
         <label className="search"><Search size={16} /><input aria-label="Search documents" placeholder="Search documents" value={search} onChange={(event) => setSearch(event.target.value)} /></label>
-        <div className="selection-row"><button type="button" onClick={props.onAll} className="text-button">{selection === null ? "Using all ready documents" : "Use all ready documents"}</button></div>
+        <label className="selection-row"><span>Select all ready sources</span><input type="checkbox"
+          checked={selection === null || documents.filter((doc) => doc.status === "ready").every((doc) => selection.includes(doc.id))}
+          disabled={!documents.some((doc) => doc.status === "ready")} onChange={(event) => props.onAll(event.target.checked)} /></label>
       </>}
       <div className="library-items">
         {!visible.length && <div className="library-empty"><FileText size={23} /><p>{documents.length ? "No matching documents" : "Your library is empty"}</p>{!documents.length && <span>Upload a PDF or text file to get started.</span>}</div>}
         {visible.map((doc) => <div key={doc.id} className="file-row">
           <div className="file-top">
+            <span className={"file-icon " + (doc.mime === "application/pdf" ? "file-pdf" : "file-txt")}><FileText size={17} /></span>
+            <div className="file-name"><strong title={doc.name}>{doc.name}</strong><span>{doc.mime === "application/pdf" ? "PDF" : "TXT"} · v{doc.version} · {sizeLabel(doc.sizeBytes)}</span></div>
             <input type="checkbox" aria-label={"Use " + doc.name} disabled={doc.status !== "ready"}
               checked={doc.status === "ready" && (selection === null || selection.includes(doc.id))} onChange={() => props.onToggle(doc.id)} />
-            <div className="file-name"><strong title={doc.name}>{doc.name}</strong><span>{doc.mime === "application/pdf" ? "PDF" : "TXT"} · v{doc.version} · {sizeLabel(doc.sizeBytes)}</span></div>
             <button type="button" className="icon-button" aria-label={"Actions for " + doc.name} aria-expanded={expanded === doc.id}
               onClick={() => setExpanded(expanded === doc.id ? null : doc.id)}><ChevronDown size={16} /></button>
           </div>
@@ -65,6 +68,7 @@ export function LibraryPanel(props: LibraryProps) {
         </div>)}
       </div>
     </>}
-    <button type="button" className="secondary sidebar-upload" onClick={props.onUpload}><Upload size={16} /> Upload document</button>
+    <footer className="library-footer"><span>{documents.length} {documents.length === 1 ? "source" : "sources"}</span>
+      <span><LockKeyhole size={13} /> Private to your workspace</span></footer>
   </div>;
 }

@@ -4,6 +4,7 @@ import { checkDatabase } from "@doclens/core/migrate";
 import type { Config } from "@doclens/core/config";
 import type { Ai } from "@doclens/core/ai";
 import { chatRoutes, sourceRoutes } from "./routes/chats.js";
+import { noteRoutes } from "./routes/notes.js";
 import { documentRoutes } from "./routes/documents.js";
 import { authenticate, authRoutes } from "./routes/auth.js";
 import { errors, missing, requestPolicy } from "./middleware/http.js";
@@ -27,6 +28,7 @@ export function createApp(db: Database, settings: Config, ai?: Ai) {
   app.use("/api/v1/auth", authRoutes(db, settings.COOKIE_SECURE, settings.TRUST_WEB_CLIENT_IP));
   app.use("/api/v1/documents", authenticate(db), documentRoutes(db, settings));
   if (ai) app.use("/api/v1/chats", authenticate(db), chatRoutes(db, ai));
+  app.use("/api/v1/notes", authenticate(db), noteRoutes(db));
   app.use("/api/v1/sources", authenticate(db), sourceRoutes(db));
   app.use((_req, _res, next) => next(missing()));
   app.use(errors);

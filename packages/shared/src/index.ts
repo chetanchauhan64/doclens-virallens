@@ -14,6 +14,15 @@ export const questionInput = z.strictObject({
   documentIds: z.array(uuid).min(1).max(25).refine((ids) => new Set(ids).size === ids.length).optional(),
 });
 
+const noteText = (max: number) => z.string().trim().min(1).max(max).refine((value) => !value.includes("\0"));
+export const noteInput = z.strictObject({ title: noteText(120), body: noteText(4000), corpusRevision: revisionNumber });
+export const notePinInput = z.strictObject({ messageId: uuid, corpusRevision: revisionNumber });
+
+export type Note = {
+  id: string; messageId: string | null; chatId: string | null; title: string; preview: string; updatedAt: string;
+};
+export type NoteList = { notes: Note[]; corpusRevision: number };
+
 export type User = { id: string; email: string; corpusRevision: number };
 export type DocumentStatus = "queued" | "processing" | "ready" | "failed";
 export type DocumentInfo = {
