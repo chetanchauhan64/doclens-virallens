@@ -1,0 +1,26 @@
+# AI usage
+
+Codex implemented and tested this take-home under [AGENTS.md](../AGENTS.md), [PRD.md](../PRD.md) and the [assignment brief](assignment.pdf). The coding prompt supplied by the user included the following excerpts.
+
+> Build the complete working application according to the specifications. Follow the mandatory technology stack and implementation phases defined in the PRD.
+>
+> Prioritize correctness, document privacy, grounded RAG responses, accurate citations, prompt injection protection, version management and permanent application-level deletion.
+>
+> Do not just generate a plan or UI prototype. Implement the actual frontend, backend, database, ingestion pipeline, retrieval system, authentication and tests.
+>
+> Work incrementally, run tests after each major feature, fix discovered errors and maintain meaningful Git commits.
+>
+> Create all required environment configuration, Docker Compose services, documentation and submission materials.
+>
+> Record genuine AI mistakes and their fixes in docs/ai-usage.md.
+
+The actual runtime model prompts are the generator and verifier strings in [grounding.ts](../apps/api/src/services/grounding.ts). The test adapter makes no model requests. Browser recordings from the test environment carry an explicit fixture-mode label.
+
+## Mistakes caught during implementation
+
+| Mistake | How it was caught | Correction and regression evidence |
+|---|---|---|
+| Codex initially selected a test-runner release with known vulnerabilities. | `npm audit` flagged two issues, including a critical issue in the test runner. | Updated the exact Vitest pin to 5.1.2, regenerated the lockfile, and reran the audit and suites. The install audit reported zero known vulnerabilities. |
+| Codex assigned the PDF worker a 180 MiB old-generation heap limit, below what the current PDF.js build needed to start. The small table PDF also failed. | The 100-page, table, and invalid-file tests returned `INDEXING_FAILED`. A standalone worker run on the synthetic table exposed `ERR_WORKER_OUT_OF_MEMORY`. | Raised the bounded old-generation ceiling to 384 MiB while retaining the time, byte, item and token budgets. The parser tests then passed, including the table and physical page 97. |
+| The generated Playwright selectors treated answer text and its inline button label as one exact string. The first run timed out despite valid answers appearing in the accessibility snapshots. | Playwright traces showed both the exact answer and the neighboring citation button on both viewport sizes. The next run also flagged an ambiguous delete selector and an unawaited viewport-width assertion. | Exposed the claim text in its own inline element, used exact button matching for delete, and awaited the viewport measurement. Desktop and mobile passed after the fixes. |
+| The workspace briefly kept a replaced version in its local list while a pre-mutation poll was still outstanding. | The first recorded walkthrough attempted to ask against the just-replaced file while the library still displayed the previous ready version. | The browser now applies the returned queued version immediately and drops poll responses started before the mutation. The browser test and recorded walkthrough assert version 2 and readiness before checking the new answer. |

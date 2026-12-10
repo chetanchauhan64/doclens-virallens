@@ -1,0 +1,42 @@
+# Architecture and invariants
+
+```mermaid
+flowchart LR
+  Browser -->|Same-origin requests| Web[Next.js]
+  Web --> API[Express]
+  API --> DB[(PostgreSQL and pgvector)]
+  Worker[Ingestion worker] --> DB
+  Worker -->|Text chunks| AI[OpenAI API]
+  API -->|Questions and scoped passages| AI
+```
+
+## Request and publication order
+
+1. The API hashes a 256-bit opaque session token and resolves its owner and expiration in PostgreSQL. Express is the only browser-facing authority for application data. Requests use an exact configured Origin for mutations. The reverse proxy drops browser-supplied forwarding headers. The IP limiter therefore uses the immediate connection peer, which is shared through the same-origin proxy, and the auth limiter also keys on normalized email. Upload and chat limits key on authenticated identity.
+2. An upload enforces signature, UTF-8, multipart and owner quotas before inserting bytes, document metadata and a job. The worker locks an owner row with `SKIP LOCKED`, locks the job, and claims a renewable lease. No SQL transaction stays open while calling an AI provider or parsing. Parsing limits include page count, text/item budgets, worker-thread heap and wall-clock time. PDF.js supplies text coordinates only. The application does not evaluate document scripts or follow embedded links.
+3. Index publication checks the version and lease while holding the owner lock, inserts all staged chunks as a unit, increments the owner’s corpus revision, marks the version ready and purges prior chats. Expired leases resume on worker restart. Replacement deletes dependent rows before incrementing the version to respect composite foreign keys. Deletion relies on composite foreign-key cascades. Both invalidate chats in the same transaction.
+4. Chat snapshots the owner and revision and resolves the selected ready document IDs. Lexical and vector search apply ownership, version, revision, and readiness predicates before ranking. Retrieval fuses the top 20 candidates from each branch, rejects weak vector-only matches (cosine similarity below 0.28), and selects up to eight chunks or 6,000 indexed tokens with limited repetition per document.
+5. The generator and verifier receive delimited structured data without tools. The server checks claim schema, source IDs, exact quotes and numeric literals. Source offsets reconstruct the exact stored excerpt per message. A final owner-lock transaction checks the revision, chat and session, materializes citations from live chunks, and inserts both messages together. A stale request receives a 409. Workers similarly discard superseded results.
+6. The browser polls the current revision, checks on focus and responds to cross-tab signals. It drops stale answer/citation state immediately after learning of a newer revision. Requests already accepted by the provider and responses or downloads already received by a browser are outside application recall.
+
+The API caps active chat requests per owner in-process. User writes are serialized by owner. Composite foreign keys prevent cross-owner references. The single API worker topology and private network are part of the local deployment design. Explicit SQL tenant predicates provide the access boundary. RLS is deferred.
+
+## API
+
+Application routes have the `/api/v1` prefix through the browser proxy.
+
+| Method | Path | Behavior |
+|---|---|---|
+| POST | `/auth/signup`, `/auth/login` | JSON `email` and `password`, then sets the session cookie |
+| GET | `/auth/me` | Returns current owner and corpus revision |
+| POST | `/auth/logout` | Revokes the session and clears the cookie |
+| GET, POST | `/documents` | List library or upload multipart `file` |
+| GET, PUT, DELETE | `/documents/:id` | Read, replace with multipart `file` and `expectedVersion`, or delete with `?expectedVersion=` |
+| GET | `/documents/:id/file` | Private attachment with optional `?expectedVersion=` |
+| POST | `/documents/:id/retry` | JSON `expectedVersion`, requeue failed current version |
+| GET, POST | `/chats` | List or create with JSON `{}` |
+| GET, DELETE | `/chats/:id` | Read or delete conversation |
+| POST | `/chats/:id/messages` | JSON `question`, `corpusRevision` and optional nonempty `documentIds` |
+| GET | `/sources/:chunkId` | Current, ready, owned chunk and metadata |
+
+The API listens on `/health/live` and `/health/ready`. The web proxy exposes them at `/api/health/live` and `/api/health/ready`. Errors contain a safe code, message and request ID. A syntactically valid but foreign document, chat, or source ID returns the same 404 as a missing ID. Private payloads and provider error content are excluded from application logs.
