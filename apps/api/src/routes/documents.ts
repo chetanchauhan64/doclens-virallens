@@ -4,7 +4,7 @@ import multer from "multer";
 import { z } from "zod";
 import { uuid, versionInput, versionNumber, type DocumentInfo, type Library } from "@doclens/shared";
 import type { Config } from "@doclens/core/config";
-import { ownerRevision, transaction, type Database } from "@doclens/core/db";
+import { invalidateCorpus, ownerRevision, transaction, type Database } from "@doclens/core/db";
 import { ApiError, limit, missing, requireJson, signedIn } from "../middleware/http.js";
 
 const projection = `id, name, mime, size_bytes AS "sizeBytes", version, status, page_count AS "pageCount",
@@ -141,6 +141,60 @@ export function documentRoutes(db: Database, settings: Config) {
       return { document, corpusRevision };
     });
     res.status(202).json(result);
+  });
+  router.put("/:id", uploadLimit, async (req, res, next) => {
+    const { rowCount } = await db.query("SELECT 1 FROM documents WHERE owner_id=$1 AND id=$2",
+      [signedIn(res).id, uuid.parse(req.params.id)]);
+    if (!rowCount) throw missing();
+    next();
+  }, upload, async (req, res) => {
+    const { expectedVersion } = z.strictObject({ expectedVersion: z.coerce.number().pipe(versionNumber) }).parse(req.body);
+    const file = input(req);
+    const id = uuid.parse(req.params.id);
+    const owner = signedIn(res).id;
+    const result = await transaction(db, async (client) => {
+      await ownerRevision(client, owner);
+      const { rows: [previous] } = await client.query<{ version: number }>(
+        "SELECT version FROM documents WHERE owner_id=$1 AND id=$2 FOR UPDATE", [owner,id]);
+      if (!previous) throw missing();
+      if (previous.version !== expectedVersion) throw versionMismatch();
+      const duplicate = await client.query<{ id: string }>("SELECT id FROM documents WHERE owner_id=$1 AND sha256=$2", [owner,file.hash]);
+      if (duplicate.rows[0]) throw new ApiError(409, "DUPLICATE_FILE", "This file is already in your library.", { documentId: duplicate.rows[0].id });
+      const { rows: [quota] } = await client.query<{ bytes: number; pending: number }>(`
+        SELECT coalesce(sum(size_bytes),0)::int AS bytes,count(*) FILTER (WHERE status IN (${active}))::int AS pending
+        FROM documents WHERE owner_id=$1 AND id<>$2`, [owner,id]);
+      if (!quota || quota.bytes + file.size > 100 * 1024 * 1024) throw new ApiError(422, "LIBRARY_LIMIT", "Your library has reached its storage limit.");
+      if (quota.pending >= 3) throw new ApiError(409, "QUEUE_FULL", "Wait for a document to finish processing.");
+      await client.query("DELETE FROM chunks WHERE owner_id=$1 AND document_id=$2 AND version=$3", [owner,id,expectedVersion]);
+      await client.query("DELETE FROM ingestion_jobs WHERE owner_id=$1 AND document_id=$2 AND version=$3", [owner,id,expectedVersion]);
+      await client.query("DELETE FROM document_files WHERE owner_id=$1 AND document_id=$2 AND version=$3", [owner,id,expectedVersion]);
+      const { rows: [document] } = await client.query<DocumentInfo>(`
+        UPDATE documents SET version=version+1,name=$3,mime=$4,size_bytes=$5,sha256=$6,status='queued',
+          page_count=NULL,warnings='[]',error_code=NULL,updated_at=now()
+        WHERE owner_id=$1 AND id=$2 RETURNING ${projection}`, [owner,id,file.name,file.mime,file.size,file.hash]);
+      if (!document) throw new Error("Document replacement failed");
+      await client.query("INSERT INTO document_files VALUES ($1,$2,$3,$4)", [owner,id,document.version,file.bytes]);
+      await client.query("INSERT INTO ingestion_jobs(owner_id,document_id,version) VALUES ($1,$2,$3)", [owner,id,document.version]);
+      const corpusRevision = await invalidateCorpus(client, owner);
+      return { document, corpusRevision };
+    });
+    res.status(202).json(result);
+  });
+
+  router.delete("/:id", async (req,res) => {
+    const expectedVersion = z.coerce.number().pipe(versionNumber).parse(req.query.expectedVersion);
+    const id = uuid.parse(req.params.id);
+    const owner = signedIn(res).id;
+    const corpusRevision = await transaction(db, async (client) => {
+      await ownerRevision(client, owner);
+      const { rows: [document] } = await client.query<{ version: number }>(
+        "SELECT version FROM documents WHERE owner_id=$1 AND id=$2 FOR UPDATE", [owner,id]);
+      if (!document) throw missing();
+      if (document.version !== expectedVersion) throw versionMismatch();
+      await client.query("DELETE FROM documents WHERE owner_id=$1 AND id=$2 AND version=$3", [owner,id,expectedVersion]);
+      return invalidateCorpus(client, owner);
+    });
+    res.json({ corpusRevision });
   });
   return router;
 }
