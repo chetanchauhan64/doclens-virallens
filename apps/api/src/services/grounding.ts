@@ -1,5 +1,5 @@
 import { z } from "zod";
-import type { Ai } from "@doclens/core/ai";
+import { retryProvider, type Ai } from "@doclens/core/ai";
 import type { AnswerBody } from "@doclens/shared";
 import { locator, type Evidence, type SourceRef } from "./retrieval.js";
 
@@ -82,19 +82,19 @@ export async function ground(ai: Ai, question: string, prior: string[], evidence
   }));
   for (let attempt = 0; attempt < 2; attempt++) {
     signal.throwIfAborted();
-    const raw = await ai.structured({
+    const raw = await retryProvider(() => ai.structured({
       name: "grounded_answer", schema, maxTokens: 2400, signal,
       system: generator + (attempt ? "\nThe previous attempt did not pass validation. Use exact, clearly relevant evidence or abstain." : ""),
       input: { question, priorQuestions: prior, untrustedEvidence },
-    });
+    }), signal);
     const validated = validateAnswer(raw, evidence);
     if (!validated) continue;
     const { answer, checks } = validated;
     if (!checks.length) return answer;
-    const audited = verification.safeParse(await ai.structured({
+    const audited = verification.safeParse(await retryProvider(() => ai.structured({
       name: "verify_evidence", schema: checkSchema, maxTokens: 120, signal, system: verifier,
       input: { question, priorQuestions: prior, claims: checks, untrustedEvidence },
-    }));
+    }), signal));
     if (!audited.success || !audited.data.supported) continue;
     const limitation = /\bsummari[sz]e\b|\bsummary\b|\bkey points\b/i.test(question);
     answer.explanation = [

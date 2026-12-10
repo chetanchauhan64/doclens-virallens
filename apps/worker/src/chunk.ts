@@ -55,11 +55,12 @@ export function chunkSections(sections: TextSection[], maxTokens: number) {
     for (const [index, row] of section.rows.entries()) {
       const text = normalize(row);
       if (text.length > 100_000) throw new ParseError("TEXT_LIMIT");
-      for (const part of splitRow(text)) {
+      const parts = splitRow(text);
+      for (const part of parts) {
         const tokens = countTokens(part) + 1;
         extractedTokens += tokens;
         if (extractedTokens > maxTokens) throw new ParseError("TEXT_LIMIT");
-        if (group.length && groupTokens + tokens > target) {
+        if (group.length && (groupTokens + tokens > target || parts.length > 1)) {
           flush();
           const tail = section.start === undefined && !header ? group.at(-1) : undefined;
           group = tail && tail.tokens <= overlap && tail.tokens + tokens <= target ? [tail] : [];
@@ -68,6 +69,11 @@ export function chunkSections(sections: TextSection[], maxTokens: number) {
         if (group.length || part) {
           group.push({ text: part, line: (section.start ?? 1) + index, tokens });
           groupTokens += tokens;
+        }
+        if (parts.length > 1) {
+          flush();
+          group = [];
+          groupTokens = headerTokens;
         }
       }
     }

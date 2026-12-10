@@ -47,7 +47,7 @@ export function LibraryPanel(props: LibraryProps) {
           {doc.errorCode && <p className="file-feedback error">{ingestionErrors[doc.errorCode] ?? ingestionErrors.INDEXING_FAILED}</p>}
           {doc.warnings.map((warning) => <p className="file-feedback" key={warning}>{warning}</p>)}
           {expanded === doc.id && <div className="file-actions">
-            <small>Uploaded {timeLabel(doc.updatedAt)}</small>
+            <small>Added {timeLabel(doc.createdAt)}</small>
             <a href={fileUrl({ documentId: doc.id, version: doc.version })}><Download size={15} /> Download</a>
             <button type="button" onClick={() => props.onReplace(doc)}><Upload size={15} /> Replace</button>
             {doc.status === "failed" && <button type="button" onClick={() => props.onRetry(doc)}><RotateCw size={15} /> Retry indexing</button>}

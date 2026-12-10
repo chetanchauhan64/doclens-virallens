@@ -1,9 +1,20 @@
+import { setTimeout as delay } from "node:timers/promises";
 import OpenAI from "openai";
 import pgvector from "pgvector";
 import type { Config } from "./config.js";
 
 export class ProviderError extends Error {
   constructor(public retryable: boolean) { super("AI provider request failed"); }
+}
+
+export async function retryProvider<T>(request: () => Promise<T>, signal: AbortSignal): Promise<T> {
+  try {
+    return await request();
+  } catch (error) {
+    if (!(error instanceof ProviderError) || !error.retryable) throw error;
+    await delay(300 + Math.floor(Math.random() * 250), undefined, { signal });
+    return request();
+  }
 }
 
 export type StructuredRequest = {

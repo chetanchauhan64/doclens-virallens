@@ -1,7 +1,7 @@
 import { Router } from "express";
 import { z } from "zod";
 import { questionInput, uuid, type Answer, type AnswerBody, type Chat, type ChatList, type Conversation, type Message } from "@doclens/shared";
-import type { Ai } from "@doclens/core/ai";
+import { retryProvider, type Ai } from "@doclens/core/ai";
 import { ownerRevision, transaction, type Database } from "@doclens/core/db";
 import { ApiError, limit, missing, requireJson, signedIn, staleCorpus, unauthorized } from "../middleware/http.js";
 import { ground, insufficient, isControlRequest } from "../services/grounding.js";
@@ -118,7 +118,7 @@ export function chatRoutes(db: Database, ai: Ai) {
       let result = insufficient();
       if (!isControlRequest(input.question)) {
         try {
-          const [vector] = await ai.embed([terms.semantic], signal);
+          const [vector] = await retryProvider(() => ai.embed([terms.semantic], signal), signal);
           evidence = await retrieve(db, owner, snapshot.revision, snapshot.documents, vector!, terms.lexical);
           result = await ground(ai, input.question, snapshot.prior, evidence, signal);
         } catch {

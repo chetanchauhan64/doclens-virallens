@@ -1,0 +1,1 @@
+All content is synthetic. Run `npm run fixtures` to generate the PDF and TXT files under `.generated/fixtures`. The late archival recovery code is on physical page 97 of 100. The notice period is on page 2 of both policy versions. Equipment rates are on page 1. Independent evaluation fixtures are defined in `scripts/evaluate.ts`.

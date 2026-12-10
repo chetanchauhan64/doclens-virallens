@@ -1,0 +1,114 @@
+import { expect, test, type Page } from "@playwright/test";
+import { policy, table } from "../fixtures/documents.js";
+
+async function signup(page: Page, email: string) {
+  await page.goto("/signup");
+  await page.getByLabel("Email").fill(email);
+  await page.getByLabel("Password").fill("a disposable testing password");
+  await page.getByRole("button", { name: "Create account" }).click();
+  await expect(page).toHaveURL(/\/app$/);
+}
+
+async function upload(page: Page, name: string, file: Buffer, type = "application/pdf") {
+  const starter = page.getByRole("button", { name: "Upload a document", exact: true });
+  const openLibrary = page.getByRole("button", { name: "Open library" });
+  if (await starter.isVisible()) await starter.click();
+  else if (await openLibrary.isVisible()) {
+    await openLibrary.click();
+    await page.getByRole("dialog", { name: "Workspace library" }).getByRole("button", { name: "Upload document", exact: true }).last().click();
+  } else await page.getByRole("button", { name: "Upload document", exact: true }).last().click();
+  const dialog = page.getByRole("dialog", { name: "Upload document" });
+  await dialog.getByLabel("Choose PDF or TXT").setInputFiles({ name, mimeType: type, buffer: file });
+  await dialog.getByRole("button", { name: "Upload file" }).click();
+  await expect(dialog).toBeHidden();
+}
+
+async function ask(page: Page, question: string) {
+  await page.getByRole("textbox", { name: "Ask a question" }).fill(question);
+  await page.getByRole("button", { name: "Send question" }).click();
+}
+
+test("E01/D04: signup, check citations, replace and delete across tabs", async ({ page, context, browser }) => {
+  await signup(page, "browser-owner@example.test");
+  await upload(page, "agreement.pdf", policy(30));
+  await expect(page.getByRole("checkbox", { name: "Use agreement.pdf" })).toBeChecked();
+  await ask(page, "What is the notice period?");
+  await expect(page.getByText("The notice period is 30 days.", { exact: true })).toBeVisible();
+  const pageUrl = page.url();
+  const cited = page.getByRole("button", { name: "Source 1, agreement.pdf, Page 2" });
+  await cited.click();
+  const sidebar = page.getByRole("complementary", { name: "Source inspector" });
+  await expect(sidebar.getByText("The notice period is 30 days.", { exact: true })).toBeVisible();
+  await sidebar.getByRole("button", { name: "Show retrieved context" }).click();
+  await expect(sidebar.getByText("Send notices to the contract administrator.", { exact: false })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(sidebar).toBeHidden();
+  await expect(cited).toBeFocused();
+
+  const other = await context.newPage();
+  await other.goto(pageUrl);
+  await expect(other.getByText("The notice period is 30 days.", { exact: true })).toBeVisible();
+
+  const stranger = await browser.newContext();
+  const foreign = await stranger.newPage();
+  await signup(foreign, "browser-stranger@example.test");
+  await foreign.goto(pageUrl);
+  await expect(foreign.getByText("This chat is unavailable.")).toBeVisible();
+  await expect(foreign.getByText("The notice period is 30 days.", { exact: true })).toHaveCount(0);
+  await stranger.close();
+
+  await page.getByRole("button", { name: "Actions for agreement.pdf" }).click();
+  await page.getByRole("button", { name: "Replace", exact: true }).click();
+  const replacement = page.getByRole("dialog", { name: "Replace document" });
+  await replacement.getByLabel("Choose PDF or TXT").setInputFiles({ name: "agreement.pdf", mimeType: "application/pdf", buffer: policy(45) });
+  await replacement.getByRole("button", { name: "Replace file" }).click();
+  await expect(replacement).toBeHidden();
+  await expect(page.getByText(/PDF · v2 ·/)).toBeVisible();
+  await expect(page.getByRole("checkbox", { name: "Use agreement.pdf" })).toBeChecked();
+  await expect(other.getByText("The notice period is 30 days.", { exact: true })).toHaveCount(0);
+  await expect(page.getByText(/PDF · v2 ·/)).toBeVisible();
+  await ask(page, "What is the notice period?");
+  await expect(page.getByText("The notice period is 45 days.", { exact: true })).toBeVisible();
+  await ask(page, "What color is the moon?");
+  await expect(page.getByText("I couldn't find enough evidence in your selected documents to answer that reliably.")).toBeVisible();
+  await other.goto(page.url());
+  await expect(other.getByText("The notice period is 45 days.", { exact: true })).toBeVisible();
+  const actions = page.getByRole("button", { name: "Actions for agreement.pdf" });
+  if (await actions.getAttribute("aria-expanded") !== "true") await actions.click();
+  await page.getByRole("button", { name: "Delete document", exact: true }).click();
+  await page.getByRole("dialog", { name: "Delete document?" }).getByRole("button", { name: "Delete document", exact: true }).click();
+  await expect(other.getByText("The notice period is 45 days.", { exact: true })).toHaveCount(0);
+  await expect(page.getByRole("checkbox", { name: "Use agreement.pdf" })).toHaveCount(0);
+  await page.reload();
+  await expect(page.getByText("Your library is empty")).toBeVisible();
+  await page.getByRole("button", { name: "Sign out" }).click();
+  await expect(page).toHaveURL(/\/login$/);
+  await page.goto("/app");
+  await expect(page).toHaveURL(/\/login$/);
+});
+
+test("E02/S04: mobile drawers, keyboard focus, no horizontal overflow and escaped model output", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await signup(page, "browser-mobile@example.test");
+  await upload(page, "rates.pdf", table());
+  await page.getByRole("button", { name: "Open library" }).click();
+  const drawer = page.getByRole("dialog", { name: "Workspace library" });
+  await expect(drawer.getByRole("checkbox", { name: "Use rates.pdf" })).toBeChecked();
+  await page.keyboard.press("Escape");
+  await expect(drawer).toBeHidden();
+  await ask(page, "What is the Atlas unit fee?");
+  await expect(page.getByText("The Atlas unit fee is 450 USD.", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Source 1, rates.pdf, Page 1" }).click();
+  const source = page.getByRole("dialog", { name: "Source 1" });
+  await expect(source.getByText("Item | Mass (kg) | Fee (USD)", { exact: false })).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
+  await page.keyboard.press("Escape");
+  await expect(source).toBeHidden();
+  await upload(page, "markup.txt", Buffer.from("The markup sample is <b>ember</b>."), "text/plain");
+  await page.getByRole("button", { name: "Open library" }).click();
+  await expect(drawer.getByRole("checkbox", { name: "Use markup.txt" })).toBeChecked();
+  await page.keyboard.press("Escape");
+  await ask(page, "What is the markup sample?");
+  await expect(page.getByText("The markup sample is <b>ember</b>.", { exact: true })).toBeVisible();
+  await expect(page.locator(".answer b")).toHaveCount(0);
+});

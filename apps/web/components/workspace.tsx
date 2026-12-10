@@ -53,6 +53,7 @@ export function Workspace({ user }: { user: User }) {
   const revision = useRef(user.corpusRevision);
   const pollBackoff = useRef(0);
   const syncFlight = useRef<Promise<void> | null>(null);
+  const libraryEpoch = useRef(0);
   const messagesEnd = useRef<HTMLDivElement>(null);
   const sourceTrigger = useRef<HTMLButtonElement | null>(null);
   const sourceClose = useRef<HTMLButtonElement>(null);
@@ -87,9 +88,11 @@ export function Workspace({ user }: { user: User }) {
 
   const sync = useCallback(() => {
     if (syncFlight.current) return syncFlight.current;
+    const epoch = libraryEpoch.current;
     const work = (async () => {
       try {
         const [docs, history] = await Promise.all([api<Library>("/documents"), api<ChatList>("/chats")]);
+        if (epoch !== libraryEpoch.current) return;
         invalidate(Math.max(docs.corpusRevision, history.corpusRevision));
         if (docs.corpusRevision === revision.current) {
           setLibrary(docs);
@@ -202,7 +205,7 @@ export function Workspace({ user }: { user: User }) {
       const loaded = await api<Conversation>("/chats/" + id);
       if (loaded.corpusRevision === revision.current && currentChat() === id) {
         setConversation(loaded);
-        setQuestion("");
+        setQuestion((draft) => draft.trim() === text ? "" : draft);
       }
       await sync();
     } catch (caught) {
@@ -260,11 +263,20 @@ export function Workspace({ user }: { user: User }) {
     try {
       if (action.kind === "upload" && file) {
         const result: Uploaded = await transfer(file, action.document, setProgress);
+        libraryEpoch.current++;
         invalidate(result.corpusRevision);
+        setLibrary((current) => current.corpusRevision > result.corpusRevision ? current : {
+          corpusRevision: result.corpusRevision,
+          documents: [result.document, ...current.documents.filter((doc) => doc.id !== result.document.id)],
+        });
         setNotice(action.document ? "Replacement received. The previous version and chats were removed." : "Upload received. DocLens is indexing your document.");
       } else if (action.kind === "delete") {
         const result = await api<{ corpusRevision: number }>("/documents/" + action.document.id + "?expectedVersion=" + action.document.version, "DELETE");
+        libraryEpoch.current++;
         invalidate(result.corpusRevision);
+        setLibrary((current) => ({
+          ...current, documents: current.documents.filter((doc) => doc.id !== action.document.id),
+        }));
         setNotice("Document and previous chats deleted.");
       } else if (action.kind === "delete-chat") {
         await api("/chats/" + action.id, "DELETE");
@@ -272,6 +284,7 @@ export function Workspace({ user }: { user: User }) {
       }
       setAction(null);
       channel.current?.postMessage({ type: "library" });
+      await syncFlight.current;
       await sync();
     } catch (caught) { report(caught, true); }
     finally { setWorking(false); }
@@ -395,7 +408,7 @@ function ChatMessage({ item, inspect }: { item: Message; inspect: (source: Sourc
     <span className="answer-icon"><ScanText size={17} /></span>
     <div>
       <h2>DocLens</h2>
-      {item.claims.map((claim, index) => <p key={index}>{claim.text} {claim.citations.map((number) => {
+      {item.claims.map((claim, index) => <p key={index}><span>{claim.text}</span> {claim.citations.map((number) => {
         const source = item.sources.find((source) => source.number === number);
         return source && <button className="citation" type="button" key={number} aria-label={"Source " + number + ", " + source.filename + ", " + spot(source)}
           onClick={(event) => inspect(source, event.currentTarget)}>[{number}]</button>;

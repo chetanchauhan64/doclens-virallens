@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { configSchema } from "@doclens/core/config";
+import { chunkSections } from "../apps/worker/src/chunk.js";
 import { extract } from "../apps/worker/src/parser.js";
 import { fixtures, longPdf, table } from "./fixtures/documents.js";
 
@@ -27,6 +28,8 @@ describe("document parsing", () => {
   it("I04: fails corrupt and blank PDFs, reports skipped pages and rejects text above limits", async () => {
     await expect(extract(fixtures["corrupt.pdf"]!(), "application/pdf", settings)).rejects.toThrow("PDF_CORRUPT");
     await expect(extract(fixtures["blank.pdf"]!(), "application/pdf", settings)).rejects.toThrow("NO_TEXT");
+    await expect(extract(fixtures["scan-only.pdf"]!(), "application/pdf", settings)).rejects.toThrow("NO_TEXT");
+    await expect(extract(fixtures["locked.pdf"]!(), "application/pdf", settings)).rejects.toThrow("PDF_ENCRYPTED");
     const partial = await extract(fixtures["partial.pdf"]!(), "application/pdf", settings);
     expect(partial.warnings).toContain("No searchable text on pages 1.");
     expect(partial.chunks[0]?.page).toBe(2);
@@ -34,5 +37,14 @@ describe("document parsing", () => {
     await expect(extract(Buffer.from("multiple words"), "text/plain", { ...settings, MAX_EXTRACTED_TOKENS: 1 })).rejects.toThrow("TEXT_LIMIT");
     const text = await extract(Buffer.from("\n\nOriginal line three.\n"), "text/plain", settings);
     expect(text.chunks[0]).toMatchObject({ lineStart: 3, lineEnd: 4 });
-  }, 12000);
+  }, 18000);
+
+  it("keeps physical TXT locators when a single line exceeds the chunk limit", () => {
+    const text = "quoted value ".repeat(900);
+    const chunks = chunkSections([{ start: 17, rows: [text, "A separate line."] }], 50000);
+    const oldLine = chunks.filter((chunk) => chunk.lineStart === 17);
+    expect(oldLine.length).toBeGreaterThan(1);
+    expect(oldLine.every((chunk) => chunk.lineEnd === 17 && !chunk.text.includes("\n"))).toBe(true);
+    expect(chunks.at(-1)).toMatchObject({ lineStart: 18, lineEnd: 18, text: "A separate line." });
+  });
 });
