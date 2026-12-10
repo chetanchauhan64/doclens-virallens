@@ -1,0 +1,5 @@
+{
+  "name":"@doclens/worker","version":"1.0.0","private":true,"type":"module",
+  "scripts":{"start":"tsx src/index.ts"},
+  "dependencies":{"@doclens/core":"1.0.0","js-tiktoken":"1.0.21","pdfjs-dist":"6.5.438"}
+}
