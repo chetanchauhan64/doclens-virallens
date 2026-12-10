@@ -16,9 +16,9 @@ const ai = testAi(async (request) => {
     const match = expected.exec(source.text);
     if (!match) continue;
     const text = match[1] ? "The Atlas unit fee is " + match[1] + " USD." : match[0];
-    return { status: "answered", claims: [{ text, citations: [{ sourceId: source.sourceId, quote: match[0] }] }] };
+    return { status: "answered", unanswered: [], claims: [{ text, citations: [{ sourceId: source.sourceId, quote: match[0] }] }] };
   }
-  return { status: "insufficient_evidence", claims: [] };
+  return { status: "insufficient_evidence", unanswered: [], claims: [] };
 });
 const stop = new AbortController();
 const server = createApp(db, settings, ai).listen(4401, "127.0.0.1");

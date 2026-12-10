@@ -11,7 +11,7 @@ export function testingVector(text: string) {
   return values;
 }
 
-export function testAi(structured: Ai["structured"] = async () => ({ status: "insufficient_evidence", claims: [] })): Ai {
+export function testAi(structured: Ai["structured"] = async () => ({ status: "insufficient_evidence", unanswered: [], claims: [] })): Ai {
   return { embed: async (texts) => texts.map(testingVector), structured };
 }
 

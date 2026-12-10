@@ -1,10 +1,21 @@
 import { setTimeout as delay } from "node:timers/promises";
 import OpenAI from "openai";
 import pgvector from "pgvector";
+import { recordUsage } from "./telemetry.js";
 import type { Config } from "./config.js";
 
+export type ProviderFailure = "AI_QUOTA" | "AI_ACCESS" | "AI_UNAVAILABLE";
+
+const failureMessage: Record<ProviderFailure, string> = {
+  AI_QUOTA: "The OpenAI API project has reached a quota or spending limit. Check its credits and limits before retrying.",
+  AI_ACCESS: "The OpenAI API project could not access the configured model. Check its key and model permissions.",
+  AI_UNAVAILABLE: "The AI provider could not complete the request. Try again shortly.",
+};
+
 export class ProviderError extends Error {
-  constructor(public retryable: boolean) { super("AI provider request failed"); }
+  constructor(public retryable: boolean, public code: ProviderFailure = "AI_UNAVAILABLE") {
+    super(failureMessage[code]);
+  }
 }
 
 export async function retryProvider<T>(request: () => Promise<T>, signal: AbortSignal): Promise<T> {
@@ -42,10 +53,24 @@ export function sqlVector(vector: unknown) {
   return pgvector.toSql(vector);
 }
 
+const quotaCodes = new Set([
+  "insufficient_quota", "credit_balance_exhausted", "billing_hard_limit_reached",
+  "api_key_spend_limit_exceeded", "project_spend_limit_exceeded",
+  "organization_spend_limit_exceeded", "organization_usage_limit_exceeded",
+]);
+
+export function providerFailure(status?: number, code?: string | null, type?: string | null) {
+  if (status === 429 && (quotaCodes.has(code ?? "") || quotaCodes.has(type ?? ""))) {
+    return new ProviderError(false, "AI_QUOTA");
+  }
+  if (status === 401 || status === 403 || status === 404) return new ProviderError(false, "AI_ACCESS");
+  return new ProviderError(!status || [408, 409, 429].includes(status) || status >= 500);
+}
+
 function safeFailure(error: unknown) {
   if (error instanceof ProviderError) return error;
-  const status = error instanceof OpenAI.APIError ? error.status : undefined;
-  return new ProviderError(!status || [408, 409, 429].includes(status) || status >= 500);
+  if (error instanceof OpenAI.APIError) return providerFailure(error.status, error.code, error.type);
+  return providerFailure();
 }
 
 export function openAi(settings: Config): Ai {
@@ -53,10 +78,12 @@ export function openAi(settings: Config): Ai {
   const client = new OpenAI({ apiKey: settings.OPENAI_API_KEY, timeout: 25000, maxRetries: 0, logLevel: "off" });
   return {
     async embed(texts, signal) {
+      const start = performance.now();
       try {
         const result = await client.embeddings.create({
           model: settings.EMBEDDING_MODEL, dimensions: settings.EMBEDDING_DIMENSIONS, encoding_format: "float", input: texts,
         }, { signal });
+        recordUsage("embedding", result.usage.prompt_tokens, 0, Math.round(performance.now() - start), settings.TELEMETRY_ENABLED);
         const data = result.data.sort((a, b) => a.index - b.index);
         if (data.length !== texts.length || !data.every(({ index, embedding }, n) => index === n && validVector(embedding))) {
           throw new ProviderError(false);
@@ -67,6 +94,7 @@ export function openAi(settings: Config): Ai {
       }
     },
     async structured(request) {
+      const start = performance.now();
       try {
         const result = await client.chat.completions.create({
           model: settings.CHAT_MODEL,
@@ -75,6 +103,8 @@ export function openAi(settings: Config): Ai {
           messages: [{ role: "system", content: request.system }, { role: "user", content: JSON.stringify(request.input) }],
           response_format: { type: "json_schema", json_schema: { name: request.name, strict: true, schema: request.schema } },
         }, { signal: request.signal });
+        if (result.usage) recordUsage(request.name === "verify_evidence" ? "verification" : "generation",
+          result.usage.prompt_tokens, result.usage.completion_tokens, Math.round(performance.now() - start), settings.TELEMETRY_ENABLED);
         const choice = result.choices[0];
         if (choice?.finish_reason !== "stop" || !choice.message.content || choice.message.refusal) return null;
         try { return JSON.parse(choice.message.content) as unknown; } catch { return null; }

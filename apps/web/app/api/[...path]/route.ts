@@ -12,7 +12,7 @@ async function forward(request: NextRequest, context: { params: Promise<{ path: 
   const target = new URL((path[0] === "health" ? "/" : "/api/") + path.join("/"), base);
   target.search = request.nextUrl.search;
   const headers = new Headers();
-  for (const name of ["origin", "cookie", "content-type"]) {
+  for (const name of ["origin", "cookie", "content-type", "x-doclens-client-ip"]) {
     const value = request.headers.get(name);
     if (value) headers.set(name, value);
   }

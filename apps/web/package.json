@@ -1,6 +1,6 @@
 {
   "name":"@doclens/web","version":"1.0.0","private":true,"type":"module",
-  "scripts":{"dev":"next dev","build":"next build","start":"next start"},
+  "scripts":{"dev":"tsx server.ts --dev","build":"next build","start":"tsx server.ts"},
   "dependencies":{
     "@doclens/shared":"1.0.0","lucide-react":"1.89.0","next":"16.5.1","react":"19.3.1","react-dom":"19.3.1"
   },

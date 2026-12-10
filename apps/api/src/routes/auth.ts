@@ -3,7 +3,7 @@ import argon2 from "argon2";
 import { Router, type Request, type RequestHandler, type Response } from "express";
 import { credentials, type User } from "@doclens/shared";
 import { transaction, type Database } from "@doclens/core/db";
-import { ApiError, limit, requireJson, signedIn, unauthorized } from "../middleware/http.js";
+import { ApiError, limit, requireJson, signedIn, unauthorized, visitorRateKey } from "../middleware/http.js";
 
 const options = { type: argon2.argon2id, memoryCost: 19456, timeCost: 2, parallelism: 1 } as const;
 const sessionDays = 7;
@@ -39,10 +39,10 @@ export function authenticate(db: Database): RequestHandler {
   };
 }
 
-export function authRoutes(db: Database, secure: boolean) {
+export function authRoutes(db: Database, secure: boolean, trustWeb: boolean) {
   const router = Router();
   const cookie = { path: "/", httpOnly: true, sameSite: "lax" as const, secure };
-  const ipLimit = limit(30, 15 * 60_000);
+  const ipLimit = limit(30, 15 * 60_000, (req) => visitorRateKey(req, trustWeb));
   const emailLimit = limit(10, 15 * 60_000, (_req, res) => res.locals.credentials.email);
   const parse: RequestHandler = (req, res, next) => {
     res.locals.credentials = credentials.parse(req.body);

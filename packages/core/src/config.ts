@@ -13,6 +13,8 @@ export const configSchema = z.object({
   CHAT_MODEL: z.string().min(1).default("gpt-4.1-mini"),
   EMBEDDING_MODEL: z.string().min(1).default("text-embedding-3-small"),
   EMBEDDING_DIMENSIONS: z.coerce.number().pipe(z.literal(1536)).default(1536),
+  TRUST_WEB_CLIENT_IP: z.enum(["true", "false"]).default("false").transform((value) => value === "true"),
+  TELEMETRY_ENABLED: z.enum(["true", "false"]).default("true").transform((value) => value === "true"),
   OPENAI_API_KEY: z.string().optional(),
 }).superRefine((value, ctx) => {
   const origin = new URL(value.APP_ORIGIN);

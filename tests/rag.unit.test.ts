@@ -9,7 +9,7 @@ const evidence: Evidence = {
 };
 
 const answer = (text: string, sourceId: string, quote: string) => ({
-  status: "answered", claims: [{ text, citations: [{ sourceId, quote }] }],
+  status: "answered", unanswered: [], claims: [{ text, citations: [{ sourceId, quote }] }],
 });
 
 it("R04: validates exact passages, rejects fabricated IDs, numbers, offsets and instructions", () => {
@@ -23,4 +23,15 @@ it("R04: validates exact passages, rejects fabricated IDs, numbers, offsets and 
   expect(validateAnswer(answer("The notice period is 130 days.", "S1", "The notice period is 30 days."), [evidence])).toBeNull();
   expect(validateAnswer(answer("The notice period is 3 days.", "S1", "The notice period is 30 days."), [evidence])).toBeNull();
   expect(validateAnswer("invalid JSON", [evidence])).toBeNull();
+});
+
+it("quotes only the question when identifying the missing part of a partial answer", () => {
+  const raw = {
+    ...answer("The notice period is 30 days.", "S1", "The notice period is 30 days."),
+    status: "partial", unanswered: ["what is the renewal fee"],
+  };
+  const question = "How long is the notice period and what is the renewal fee?";
+  expect(validateAnswer(raw, [evidence], question)?.answer.explanation).toBe("Missing evidence for “what is the renewal fee”.");
+  expect(validateAnswer({ ...raw, unanswered: ["The renewal fee is $500"] }, [evidence], question)).toBeNull();
+  expect(validateAnswer({ ...raw, unanswered: [] }, [evidence], question)).toBeNull();
 });

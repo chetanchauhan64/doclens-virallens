@@ -22,10 +22,10 @@ export default defineConfig({
       gracefulShutdown: { signal: "SIGTERM", timeout: 4000 },
     },
     {
-      command: "node ../../node_modules/next/dist/bin/next start --hostname 127.0.0.1 --port 3100",
+      command: "node --import tsx server.ts",
       cwd: "./apps/web",
       url: "http://127.0.0.1:3100",
-      env: { API_INTERNAL_URL: "http://127.0.0.1:4401", APP_ORIGIN: "http://127.0.0.1:3100" },
+      env: { PORT: "3100", WEB_HOST: "127.0.0.1", API_INTERNAL_URL: "http://127.0.0.1:4401", APP_ORIGIN: "http://127.0.0.1:3100" },
       gracefulShutdown: { signal: "SIGTERM", timeout: 4000 },
     },
   ],

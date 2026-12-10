@@ -1,7 +1,7 @@
 import { Router } from "express";
 import { z } from "zod";
 import { questionInput, uuid, type Answer, type AnswerBody, type Chat, type ChatList, type Conversation, type Message } from "@doclens/shared";
-import { retryProvider, type Ai } from "@doclens/core/ai";
+import { ProviderError, retryProvider, type Ai } from "@doclens/core/ai";
 import { ownerRevision, transaction, type Database } from "@doclens/core/db";
 import { ApiError, limit, missing, requireJson, signedIn, staleCorpus, unauthorized } from "../middleware/http.js";
 import { ground, insufficient, isControlRequest } from "../services/grounding.js";
@@ -121,10 +121,11 @@ export function chatRoutes(db: Database, ai: Ai) {
           const [vector] = await retryProvider(() => ai.embed([terms.semantic], signal), signal);
           evidence = await retrieve(db, owner, snapshot.revision, snapshot.documents, vector!, terms.lexical);
           result = await ground(ai, input.question, snapshot.prior, evidence, signal);
-        } catch {
+        } catch (error) {
           if (disconnected.signal.aborted) return;
           const { rows: [current] } = await db.query<{ corpus_revision: string }>("SELECT corpus_revision FROM users WHERE id=$1", [owner]);
           if (current && Number(current.corpus_revision) !== snapshot.revision) throw staleCorpus(Number(current.corpus_revision));
+          if (error instanceof ProviderError) throw new ApiError(503, error.code, error.message);
           throw new ApiError(503, "AI_UNAVAILABLE", "The answer service could not finish. Please retry.");
         }
       }

@@ -39,9 +39,9 @@ const simulate = testAi(async (call) => {
   const found = cases.find((item) => item.question === question);
   if (found?.quote) {
     const match = untrustedEvidence.find((item) => item.text.includes(found.quote!));
-    if (match) return { status: "answered", claims: [{ text: found.expected, citations: [{ sourceId: match.sourceId, quote: found.quote }] }] };
+    if (match) return { status: "answered", unanswered: [], claims: [{ text: found.expected, citations: [{ sourceId: match.sourceId, quote: found.quote }] }] };
   }
-  return { status: "insufficient_evidence", claims: [] };
+  return { status: "insufficient_evidence", unanswered: [], claims: [] };
 });
 const provider = live ? openAi(settings) : simulate;
 let candidates: ReturnType<typeof inputOf>["untrustedEvidence"] = [];

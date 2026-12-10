@@ -44,6 +44,8 @@ export const ingestionErrors: Record<string, string> = {
   NO_TEXT: "No searchable text was found. Upload a text-based PDF or UTF-8 text file.",
   TEXT_LIMIT: "The extracted text exceeds the indexing limit. Split the file and try again.",
   PARSER_TIMEOUT: "Text extraction exceeded the processing limit. Try splitting the file.",
+  AI_QUOTA: "The OpenAI project has reached a quota or spending limit. Check its credits and limits, then retry indexing.",
+  AI_ACCESS: "The OpenAI project could not access the embedding model. Check its key and model permissions, then retry.",
   EMBEDDING_UNAVAILABLE: "The embedding service could not index this file. Check the provider configuration or retry.",
   WORKER_INTERRUPTED: "Indexing was interrupted. Retry this document.",
   INDEXING_FAILED: "Indexing did not finish. Try again or replace the file.",

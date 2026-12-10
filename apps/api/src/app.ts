@@ -13,7 +13,7 @@ export function createApp(db: Database, settings: Config, ai?: Ai) {
   const app = express();
   app.disable("x-powered-by");
   app.use(helmet());
-  app.use(requestPolicy(settings.APP_ORIGIN));
+  app.use(requestPolicy(settings.APP_ORIGIN, settings.TELEMETRY_ENABLED));
   app.use(express.json({ limit: "12kb" }));
   app.get("/health/live", (_req, res) => { res.json({ status: "ok" }); });
   app.get("/health/ready", async (_req, res) => {
@@ -24,7 +24,7 @@ export function createApp(db: Database, settings: Config, ai?: Ai) {
       res.status(503).json({ status: "unavailable" });
     }
   });
-  app.use("/api/v1/auth", authRoutes(db, settings.COOKIE_SECURE));
+  app.use("/api/v1/auth", authRoutes(db, settings.COOKIE_SECURE, settings.TRUST_WEB_CLIENT_IP));
   app.use("/api/v1/documents", authenticate(db), documentRoutes(db, settings));
   if (ai) app.use("/api/v1/chats", authenticate(db), chatRoutes(db, ai));
   app.use("/api/v1/sources", authenticate(db), sourceRoutes(db));

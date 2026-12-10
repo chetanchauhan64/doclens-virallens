@@ -118,7 +118,8 @@ export async function processJob(db: Database, config: Config, ai: Ai, job: Job,
     return await publish(db, job, parsed, vectors);
   } catch (error) {
     if (signal.aborted) return false;
-    const code = error instanceof ParseError ? error.message : error instanceof ProviderError ? "EMBEDDING_UNAVAILABLE" : "INDEXING_FAILED";
+    const code = error instanceof ParseError ? error.message :
+      error instanceof ProviderError ? error.code === "AI_UNAVAILABLE" ? "EMBEDDING_UNAVAILABLE" : error.code : "INDEXING_FAILED";
     await fail(db, job, code, error instanceof ProviderError && error.retryable);
     return false;
   } finally {

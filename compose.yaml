@@ -4,10 +4,11 @@ x-runtime: &runtime
   build:
     context: .
     target: services
-  environment:
+  environment: &runtime-env
     DATABASE_URL: postgresql://${POSTGRES_USER:-doclens}:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}@db:5432/${POSTGRES_DB:-doclens}
     APP_ORIGIN: ${APP_ORIGIN:-http://localhost:3000}
     COOKIE_SECURE: ${COOKIE_SECURE:-false}
+    TELEMETRY_ENABLED: ${TELEMETRY_ENABLED:-true}
     OPENAI_API_KEY: ${OPENAI_API_KEY:?Set OPENAI_API_KEY in .env}
     CHAT_MODEL: ${CHAT_MODEL:-gpt-4.1-mini}
     EMBEDDING_MODEL: ${EMBEDDING_MODEL:-text-embedding-3-small}
@@ -40,6 +41,9 @@ services:
 
   api:
     <<: *runtime
+    environment:
+      <<: *runtime-env
+      TRUST_WEB_CLIENT_IP: "true"
     restart: unless-stopped
     depends_on:
       migrate:
@@ -65,6 +69,7 @@ services:
       target: web
     environment:
       API_INTERNAL_URL: http://api:4000
+      TRUSTED_EDGE_IPS: ${TRUSTED_EDGE_IPS:-}
       APP_ORIGIN: ${APP_ORIGIN:-http://localhost:3000}
     ports:
       - "127.0.0.1:${WEB_PORT:-3000}:3000"

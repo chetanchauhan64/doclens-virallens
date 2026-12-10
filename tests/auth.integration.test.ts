@@ -43,3 +43,19 @@ it("A02 and S05: blocks invalid origins, invalid sessions and repeated login att
   await request(app).post("/api/v1/auth/login").set("Origin", origin).send({ email, password })
     .expect(429).expect("Retry-After", /^\d+$/);
 });
+
+it("uses a trusted visitor IP bucket and ignores forwarded values when proxy trust is disabled", async () => {
+  async function hit(instance: ReturnType<typeof createApp>, ip: string) {
+    return request(instance).post("/api/v1/auth/login").set("Origin", origin)
+      .set("X-DocLens-Client-IP", ip).send({});
+  }
+  const direct = createApp(env.db, env.settings);
+  const proxied = createApp(env.db, { ...env.settings, TRUST_WEB_CLIENT_IP: true });
+  for (let i = 0; i < 30; i++) {
+    expect((await hit(direct, "192.0.2." + (i + 1))).status).toBe(422);
+    expect((await hit(proxied, "192.0.2.10")).status).toBe(422);
+  }
+  expect((await hit(direct, "192.0.2.200")).status).toBe(429);
+  expect((await hit(proxied, "192.0.2.10")).status).toBe(429);
+  expect((await hit(proxied, "192.0.2.200")).status).toBe(422);
+});

@@ -13,7 +13,7 @@ let app: ReturnType<typeof createApp>;
 let responder: Ai["structured"];
 let calls: StructuredRequest[];
 let embeddings: string[][];
-const insufficient = { status: "insufficient_evidence", claims: [] };
+const insufficient = { status: "insufficient_evidence", unanswered: [], claims: [] };
 const ai: Ai = {
   async embed(texts) { embeddings.push(texts); return testAi().embed(texts); },
   async structured(request) { calls.push(request); return responder(request); },
@@ -54,7 +54,7 @@ function ask(account: Account, selected: Awaited<ReturnType<typeof chat>>, quest
 function extractFact(call: StructuredRequest, text: string, quote = text) {
   if (call.name === "verify_evidence") return { supported: true };
   const evidence = inputOf(call).untrustedEvidence.find((item) => item.text.includes(quote));
-  return evidence ? { status: "answered", claims: [{ text, citations: [{ sourceId: evidence.sourceId, quote }] }] } : insufficient;
+  return evidence ? { status: "answered", unanswered: [], claims: [{ text, citations: [{ sourceId: evidence.sourceId, quote }] }] } : insufficient;
 }
 
 it("R01, R02, R04 and R05: stores supported answers, bounds follow-up context and repairs or abstains", async () => {
@@ -86,7 +86,7 @@ it("R01, R02, R04 and R05: stores supported answers, bounds follow-up context an
   let attempts = 0;
   responder = async (call) => {
     if (call.name === "grounded_answer") attempts++;
-    return { status: "answered", claims: [{ text: "90 days", citations: [{ sourceId: "S1", quote: "The notice period is 90 days." }] }] };
+    return { status: "answered", unanswered: [], claims: [{ text: "90 days", citations: [{ sourceId: "S1", quote: "The notice period is 90 days." }] }] };
   };
   await ask(owner, thread, "What is the notice period?").expect(200).expect(({ body }) => expect(body.status).toBe("insufficient_evidence"));
   expect(attempts).toBe(2);
@@ -109,7 +109,7 @@ it("R03 and R06: compares both sources, restricts selection and avoids calling A
     if (call.name === "verify_evidence") return { supported: true };
     const citations = inputOf(call).untrustedEvidence.flatMap(({ text, sourceId }) =>
       text.match(/The notice period is \d+ days\./)?.map((quote) => ({ quote, sourceId })) ?? []);
-    return citations.length === 2 ? { status: "answered", claims: [{ text: "The documents conflict: 30 days versus 45 days.", citations }] } : insufficient;
+    return citations.length === 2 ? { status: "answered", unanswered: [], claims: [{ text: "The documents conflict: 30 days versus 45 days.", citations }] } : insufficient;
   };
   await ask(owner, thread, "Do the notice period rules conflict?").expect(200)
     .expect(({ body }) => expect(body.sources.map((item: { quote: string }) => item.quote).sort())

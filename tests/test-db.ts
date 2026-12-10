@@ -7,7 +7,7 @@ export function testConfig(origin = "http://localhost:3000") {
   if (!url || !/^\/doclens_test(?:_[a-z0-9_]+)?$/.test(new URL(url).pathname)) {
     throw new Error("Set TEST_DATABASE_URL to a disposable database named doclens_test or doclens_test_*.");
   }
-  return configSchema.parse({ DATABASE_URL: url, APP_ORIGIN: origin, MAX_FILE_BYTES: 1024 * 1024 });
+  return configSchema.parse({ DATABASE_URL: url, APP_ORIGIN: origin, MAX_FILE_BYTES: 1024 * 1024, TELEMETRY_ENABLED: "false" });
 }
 
 export async function freshTestDatabase(origin?: string) {
