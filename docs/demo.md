@@ -1,6 +1,6 @@
 # Submission demo
 
-[Watch the 53-second walkthrough](demo.webm).
+[Watch the 57-second walkthrough](demo.webm).
 
 The walkthrough uses a real DocLens workspace, synthetic documents, and the deterministic AI fixture adapter. A label appears on the recording. The walkthrough shows signup, PDF table ingestion, exact citation inspection, abstention, version replacement, document deletion, and the decision to enforce a corpus revision boundary before saving an answer.
 

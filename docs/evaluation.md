@@ -23,7 +23,7 @@ The separate 100-page archival PDF was 33,602 bytes and yielded 1,199 indexed to
 | Contracts, parser and grounding | 7 unit tests on request validation, long and complex inputs, line metadata, citation validation and supported numbers. |
 | Auth, data and publication | 11 integration tests with real PostgreSQL/pgvector cover A01–A02, I01–I05, R01–R06, S01–S07, V01–V04 and D01–D03 across the unit and integration suites. Forced delayed jobs and generation requests verify no stale publication. Deletion checks actual row counts. |
 | Browser | 2 Playwright tests exercise signup, citations, source inspection, replacement, cross-tab invalidation, foreign chat IDs, mobile drawers, Escape and focus, XSS-safe rendering, logout and refresh (E01–E02, D04). |
-| Startup | Built the web, API, worker and migrator through Compose, initialized a fresh DB volume, then checked API readiness, production CSP, signup/session propagation and a private library request at the published web port. |
+| Startup | From a fresh Git clone, Compose built the web, API, worker and migrator and initialized a new PostgreSQL 17 volume. Readiness, production CSP, signup and private library requests passed through the published web port. The Node 24 worker container extracted the Atlas table row with its units and page metadata. |
 
 ## Live model evaluation
 
