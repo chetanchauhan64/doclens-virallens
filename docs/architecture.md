@@ -6,7 +6,7 @@ flowchart LR
   Web --> API[Express]
   API --> DB[(PostgreSQL and pgvector)]
   Worker[Ingestion worker] --> DB
-  Worker -->|Text chunks| AI[OpenAI API]
+  Worker -->|Text chunks| AI[Configured AI provider]
   API -->|Questions and scoped passages| AI
 ```
 
@@ -47,3 +47,9 @@ Application routes have the `/api/v1` prefix through the browser proxy.
 | POST | `/notes/pin` | Save a current owned assistant answer by message ID |
 
 The API listens on `/health/live` and `/health/ready`. The web proxy exposes them at `/api/health/live` and `/api/health/ready`. Errors contain a safe code, message and request ID. A syntactically valid but foreign document, chat, source, or note ID returns the same 404 as a missing ID. Private payloads and provider error content are excluded from application logs.
+
+## Provider switching
+
+The API and worker use the same configured provider and 1,536-dimensional embedding profile. Gemini text indexing uses `gemini-embedding-2` with document and question-specific prefixes. Gemini generation requests structured JSON from the configured chat model. DocLens applies the same citation, evidence, and revision checks for either provider.
+
+The migration locks the current embedding profile before switching an empty index. It rejects a switch while chunks, ready documents, or active indexing exist. The worker checks the profile before claiming work, and chat checks it before embedding a question. Uploaded originals and failed document states survive an empty-index switch.

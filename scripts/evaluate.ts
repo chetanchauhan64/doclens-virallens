@@ -1,23 +1,22 @@
 import { performance } from "node:perf_hooks";
 import request from "supertest";
-import { openAi, type Ai } from "@doclens/core/ai";
+import { createAi, type Ai } from "@doclens/core/ai";
 import { configSchema } from "@doclens/core/config";
 import type { Answer } from "@doclens/shared";
 import { createApp } from "../apps/api/src/app.js";
 import { claim, processJob } from "../apps/worker/src/jobs.js";
 import { pdf } from "../tests/fixtures/documents.js";
 import { inputOf, testAi } from "../tests/fixtures/fake-ai.js";
-import { freshTestDatabase } from "../tests/test-db.js";
+import { freshTestDatabase, testConfig } from "../tests/test-db.js";
 
 const mode = process.argv[2];
 if (mode !== "--live" && mode !== "--fixture") throw new Error("Choose --live or --fixture for this synthetic evaluation.");
 const origin = "http://localhost:3000";
 const live = mode === "--live";
-if (live && !process.env.OPENAI_API_KEY?.trim()) throw new Error("Set OPENAI_API_KEY locally to run live evaluation.");
-const { db, settings: testSettings } = await freshTestDatabase(origin);
-const settings = configSchema.parse({
+const testSettings = testConfig(origin);
+const settings = live ? configSchema.parse({
   ...process.env, DATABASE_URL: testSettings.DATABASE_URL, APP_ORIGIN: origin, COOKIE_SECURE: "false", TELEMETRY_ENABLED: "false",
-});
+}) : testSettings;
 const prefix = "/api/v1";
 
 const schedule = pdf([
@@ -64,10 +63,11 @@ const simulate = testAi(async (call) => {
   return { status: "insufficient_evidence", unanswered: [], claims: [] };
 });
 
-const provider = live ? openAi(settings) : simulate;
+const provider = live ? createAi(settings) : simulate;
+const { db } = await freshTestDatabase(origin, settings.EMBEDDING_MODEL);
 let candidates: ReturnType<typeof inputOf>["untrustedEvidence"] = [];
 const observed: Ai = {
-  embed: (texts, signal) => provider.embed(texts, signal),
+  embed: (texts, signal, purpose) => provider.embed(texts, signal, purpose),
   structured(call) {
     if (call.name === "grounded_answer") candidates = inputOf(call).untrustedEvidence;
     return provider.structured(call);
@@ -75,6 +75,7 @@ const observed: Ai = {
 };
 const app = request(createApp(db, settings, observed));
 const records = [];
+const failures = [];
 const uploads = [];
 
 try {
@@ -86,7 +87,7 @@ try {
     await app.post(prefix + "/documents").set("Cookie", cookie).set("Origin", origin)
       .attach("file", bytes, { filename: name, contentType: "application/pdf" }).expect(202);
     uploads.push({ filename: name, bytes: bytes.length, acknowledgementMs: Math.round(performance.now() - started) });
-    const job = await claim(db);
+    const job = await claim(db, settings.EMBEDDING_MODEL);
     if (!job) throw new Error("No job was claimed for the synthetic fixture.");
     if (!await processJob(db, settings, provider, job)) {
       const { rows: [row] } = await db.query<{ last_error_code: string }>("SELECT last_error_code FROM ingestion_jobs WHERE id=$1", [job.id]);
@@ -101,7 +102,14 @@ try {
       candidates = [];
       const start = performance.now();
       const response = await app.post(prefix + "/chats/" + chat.body.id + "/messages").set("Cookie", cookie).set("Origin", origin)
-        .send({ question: item.question, corpusRevision: chat.body.corpusRevision }).expect(200);
+        .send({ question: item.question, corpusRevision: chat.body.corpusRevision });
+      if (response.status !== 200) {
+        const failure = { question: item.question, status: response.status, code: response.body?.error?.code };
+        failures.push(failure);
+        console.error(JSON.stringify({ mode, phase: "answer", ...failure }));
+        process.exitCode = 1;
+        continue;
+      }
       const body = response.body as Answer;
       const ms = Math.round(performance.now() - start);
       const expectedRetrieved = item.filename === undefined ? null : candidates.some((source) =>
@@ -122,8 +130,8 @@ try {
     }
     const times = records.map(({ ms }) => ms).sort((a, b) => a - b);
     const percentile = (p: number) => times[Math.ceil(p * times.length) - 1];
-    console.log(JSON.stringify({ mode, chatModel: live ? settings.CHAT_MODEL : "deterministic fixture",
-      embeddingModel: live ? settings.EMBEDDING_MODEL : "feature hashing fixture", uploads, records,
+    console.log(JSON.stringify({ mode, provider: live ? settings.AI_PROVIDER : "fixture", chatModel: live ? settings.CHAT_MODEL : "deterministic fixture",
+      embeddingModel: live ? settings.EMBEDDING_MODEL : "feature hashing fixture", uploads, records, failures,
       recallAt8: records.filter((record) => record.expectedRetrieved).length + "/" + records.filter((record) => record.expectedRetrieved !== null).length,
       abstention: records.filter((record) => record.expected === "Abstain" && record.pass).length + "/" + records.filter((record) => record.expected === "Abstain").length,
       latencyMs: { n: times.length, p50: percentile(.5), p95: percentile(.95) } }, null, 2));

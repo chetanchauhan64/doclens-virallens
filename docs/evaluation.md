@@ -23,14 +23,20 @@ The upload acknowledgements were 11 ms for 1,012 bytes, 6 ms for 1,032 bytes, an
 
 | Area | Verified |
 |---|---|
-| Unit | 9 tests covering parser limits, line metadata, input contracts, quote verification, partial-answer gaps, and provider failure classification. |
-| Integration | 13 tests against PostgreSQL/pgvector, including authentication, tenant isolation, per-visitor limits, retrieval, atomic notes cleanup, and stale worker and request rejection. |
-| Compose | PostgreSQL 17 and pgvector 0.8.2 started with both migrations. Readiness, CSP, signup, private notes, and deletion passed. A synthetic multipart upload acknowledged in 21 ms, then the live worker reported `AI_QUOTA`. |
+| Unit | 12 tests covering parser limits, line metadata, input contracts, quote verification, partial-answer gaps, provider selection and failure classification, Gemini request shapes, and malformed provider responses. |
+| Integration | 14 tests against PostgreSQL/pgvector, including authentication, tenant isolation, per-visitor limits, retrieval, atomic notes cleanup, and stale worker and request rejection, and embedding-profile switching. |
+| Compose | PostgreSQL 17 and pgvector 0.8.2 started with both migrations. Readiness, CSP, signup, private notes, and deletion passed. The initial OpenAI smoke test acknowledged a synthetic upload in 21 ms and then reported `AI_QUOTA`. The follow-up Gemini smoke test indexed the PDF and answered with citations. |
 | Browser | 4 Playwright tests covering desktop and mobile flows, citation inspection, notes and saved answers, research prompts, cross-tab invalidation, and forged forwarding headers. |
+
+## Live Gemini evaluation
+
+On December 11, DocLens switched an empty index to `gemini-embedding-2` while preserving the local database and uploads. The running Compose app indexed the synthetic equipment rates PDF and answered “The Atlas unit fee is 450 USD per month.” It cited the matching table row with its currency header and the monthly rental sentence, both on physical page 1.
+
+A six-question synthetic run used `gemini-embedding-2` at 1,536 dimensions and `gemini-3.1-flash-lite`. All three PDFs indexed. The model returned five responses and one question returned a service error after an upstream 503 and timeout. Four cases met their expected outcomes. The compound fare and captain question abstained rather than returning the expected partial answer. The fare and assembly point questions returned verified citations, and both unsupported or restricted requests abstained. Evidence recall was 3/3 among completed questions with known supporting evidence. The five completed requests had 2.91 s p50 and 23.36 s p95 latency. [Gemini embedding models](https://ai.google.dev/gemini-api/docs/embeddings) · [Gemini structured outputs](https://ai.google.dev/gemini-api/docs/structured-output)
 
 ## Live OpenAI evaluation
 
-The configured key reached OpenAI. A synthetic embedding request returned HTTP 429 with a quota-related response and no `Retry-After` header. The live evaluator then exited during ingestion with the sanitized code `AI_QUOTA`. Live embedding quality, generation, citation accuracy, and provider latency remain unmeasured. DocLens surfaces quota and access failures separately from retryable throttling. [OpenAI API error codes](https://developers.openai.com/api/docs/guides/error-codes)
+The earlier OpenAI configuration reached the provider. A synthetic embedding request returned HTTP 429 with a quota-related response and no `Retry-After` header. The live evaluator then exited during ingestion with the sanitized code `AI_QUOTA`. Live OpenAI generation remains unmeasured. DocLens surfaces quota and access failures separately from retryable throttling. [OpenAI API error codes](https://developers.openai.com/api/docs/guides/error-codes)
 
 With a project that can use the configured models, run the following command with an isolated `TEST_DATABASE_URL` and review each answer and citation manually.
 

@@ -25,9 +25,12 @@ export function createApp(db: Database, settings: Config, ai?: Ai) {
       res.status(503).json({ status: "unavailable" });
     }
   });
-  app.use("/api/v1/auth", authRoutes(db, settings.COOKIE_SECURE, settings.TRUST_WEB_CLIENT_IP));
+  app.use("/api/v1/auth", (_req, res, next) => {
+    res.set("X-DocLens-AI-Provider", settings.AI_PROVIDER);
+    next();
+  }, authRoutes(db, settings.COOKIE_SECURE, settings.TRUST_WEB_CLIENT_IP));
   app.use("/api/v1/documents", authenticate(db), documentRoutes(db, settings));
-  if (ai) app.use("/api/v1/chats", authenticate(db), chatRoutes(db, ai));
+  if (ai) app.use("/api/v1/chats", authenticate(db), chatRoutes(db, ai, settings.EMBEDDING_MODEL));
   app.use("/api/v1/notes", authenticate(db), noteRoutes(db));
   app.use("/api/v1/sources", authenticate(db), sourceRoutes(db));
   app.use((_req, _res, next) => next(missing()));

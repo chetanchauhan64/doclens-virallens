@@ -1,11 +1,11 @@
 import { config } from "@doclens/core/config";
 import { checkDatabase } from "@doclens/core/migrate";
 import { connect } from "@doclens/core/db";
-import { openAi } from "@doclens/core/ai";
+import { createAi } from "@doclens/core/ai";
 import { work } from "./jobs.js";
 
 const settings = config();
-const ai = openAi(settings);
+const ai = createAi(settings);
 const db = connect(settings.DATABASE_URL);
 db.on("error", () => console.error("Worker database connection interrupted"));
 const controller = new AbortController();

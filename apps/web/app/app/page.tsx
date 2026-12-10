@@ -19,5 +19,6 @@ export default async function Application() {
   }
   if (response.status === 401) redirect("/login");
   if (!response.ok) return <main className="auth-page"><p role="alert">DocLens is temporarily unavailable. Reload this page to retry.</p></main>;
-  return <Workspace user={(await response.json()) as User} />;
+  const provider = response.headers.get("X-DocLens-AI-Provider") === "gemini" ? "Google Gemini" : "OpenAI";
+  return <Workspace user={(await response.json()) as User} provider={provider} />;
 }

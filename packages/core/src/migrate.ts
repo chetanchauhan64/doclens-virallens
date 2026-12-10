@@ -16,6 +16,16 @@ export async function migrate(db: Database, model: string) {
       await client.query("INSERT INTO schema_migrations(name) VALUES ($1)", [file]);
     }
     await client.query("INSERT INTO embedding_profile(model, dimensions) VALUES ($1, 1536) ON CONFLICT DO NOTHING", [model]);
+    const { rows: [profile] } = await client.query<{ model: string }>("SELECT model FROM embedding_profile FOR UPDATE");
+    if (profile?.model !== model) {
+      const { rows: [usage] } = await client.query<{ in_use: boolean }>(`
+        SELECT EXISTS (SELECT 1 FROM chunks) OR
+          EXISTS (SELECT 1 FROM documents WHERE status IN ('processing', 'ready')) AS in_use`);
+      if (usage?.in_use) {
+        throw new Error("The current embedding model is in use. Preserve its configuration or reindex the library before switching.");
+      }
+      await client.query("UPDATE embedding_profile SET model=$1 WHERE singleton=true", [model]);
+    }
     await checkDatabase(client, model);
   });
 }

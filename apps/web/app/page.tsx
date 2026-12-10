@@ -32,7 +32,7 @@ export default function Landing() {
     </section>
     <footer className="landing-footer">
       <Brand />
-      <p>DocLens uses OpenAI to index extracted text and answer questions with selected passages. Review provider data settings before uploading sensitive files.</p>
+      <p>DocLens sends extracted text and relevant passages to the configured AI provider, Google Gemini or OpenAI. Review your provider’s data settings before uploading sensitive files.</p>
     </footer>
   </main>;
 }

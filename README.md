@@ -4,13 +4,20 @@ DocLens is a private document workspace built for the ViralLens take-home. Uploa
 
 ## Run the application
 
-Install Git and Docker with Compose v2. You need an OpenAI API project with access to `gpt-4.1-mini` and `text-embedding-3-small`, or compatible configured models, and enough API credits to process uploads and questions.
+Install Git and Docker with Compose v2. You need a Google Gemini or OpenAI project with quota for embeddings and generation. The workspace names the configured provider before you upload a document.
 
 ```bash
 cp .env.example .env
 ```
 
-Use `Copy-Item .env.example .env` in PowerShell. If you already have a local `.env`, edit it in place. Set `POSTGRES_PASSWORD` to a strong alphanumeric password and `OPENAI_API_KEY` to a valid key. Leave the DB name, model and origin defaults for local operation. After configuration, one command starts the database, migrator, ingestion worker, API, and frontend.
+Use `Copy-Item .env.example .env` in PowerShell. If you already have a local `.env`, edit it in place. Set `POSTGRES_PASSWORD` to a strong alphanumeric password and choose a provider.
+
+| Provider | Environment | Default models |
+|---|---|---|
+| Google Gemini | `AI_PROVIDER=gemini` and `GEMINI_API_KEY` | `gemini-3.1-flash-lite` and `gemini-embedding-2` |
+| OpenAI | `AI_PROVIDER=openai` and `OPENAI_API_KEY` | `gpt-4.1-mini` and `text-embedding-3-small` |
+
+Leave `CHAT_MODEL` and `EMBEDDING_MODEL` blank to use the selected provider’s defaults. With one provider key configured, DocLens can infer the provider. Leave the database name and origin defaults for local operation. After configuration, one command starts the database, migrator, ingestion worker, API, and frontend.
 
 ```bash
 docker compose up --build
@@ -31,7 +38,7 @@ More detail and API contracts are in [the architecture notes](docs/architecture.
 
 ## Privacy, trade-offs, and limits
 
-The OpenAI API processes extracted text chunks for embeddings, and selected passages and questions for generation and verification. The application uses stateless generation with `store: false`. Provider retention depends on project settings and endpoints. Deletion removes live application data, including derived chat data and saved answers. Already downloaded files, database WAL/MVCC and backups, and already dispatched provider requests have separate retention and erasure boundaries. The browser holds workspace state in memory and private responses use `Cache-Control: no-store`. Use synthetic or nonconfidential content in this take-home. [OpenAI API data controls](https://developers.openai.com/api/docs/guides/your-data)
+The configured API processes extracted text chunks for embeddings and selected passages and questions for generation and verification. Generation is stateless. OpenAI requests set `store: false`. Google’s data handling varies by the Gemini service terms and project billing status. Provider retention depends on project settings and endpoints. Deletion removes live application data, including derived chat data and saved answers. Already downloaded files, database WAL/MVCC and backups, and already dispatched provider requests have separate retention and erasure boundaries. The browser holds workspace state in memory and private responses use `Cache-Control: no-store`. Use synthetic or nonconfidential content in this take-home. [Gemini API terms](https://ai.google.dev/gemini-api/terms) · [OpenAI API data controls](https://developers.openai.com/api/docs/guides/your-data)
 
 - PDF reconstruction is heuristic. Simple numeric tables preserve row alignment and units. Complex layouts, charts, and scanned pages can require OCR or a different extraction strategy. Mixed text and scanned files report omitted pages. OCR, DOCX upload, and PDF inline preview were deferred to keep the extraction and download paths small and auditable.
 - The verifier can still misread or over-trust a real passage. Similarity is a retrieval filter, and a verbatim quote alone cannot prove entailment. The answer flow favors abstention, including when evidence uses numbers or units the server cannot validate. Long-document summaries cover retrieved passages.
@@ -59,9 +66,9 @@ npm run test:e2e
 npm run eval -- --fixture
 ```
 
-In PowerShell, put the Docker command on one line and set `$env:TEST_DATABASE_URL` with the same connection string. If you already have Chromium or Chrome, `PLAYWRIGHT_CHROMIUM_EXECUTABLE` can point to the browser binary. The browser suite runs the production Next.js build with a test-only deterministic adapter against real Express, PostgreSQL and worker code. To verify your API project and measure real model behavior, run `node --env-file=.env --import tsx scripts/evaluate.ts --live` using the disposable database. Use `docker compose run --rm migrate` for explicit Compose migrations or `DATABASE_URL=… npm run migrate` on the host. Avoid changing the embedding model in an existing database unless you reindex. The stored embedding profile rejects incompatible configuration.
+In PowerShell, put the Docker command on one line and set `$env:TEST_DATABASE_URL` with the same connection string. If you already have Chromium or Chrome, `PLAYWRIGHT_CHROMIUM_EXECUTABLE` can point to the browser binary. The browser suite runs the production Next.js build with a test-only deterministic adapter against real Express, PostgreSQL and worker code. To verify your API project and measure real model behavior, run `node --env-file=.env --import tsx scripts/evaluate.ts --live` using the disposable database. Use `docker compose run --rm migrate` for explicit Compose migrations or `DATABASE_URL=… npm run migrate` on the host. Stop the API and worker before switching embedding models. An empty index can switch profiles while preserving its users and uploaded files. Retry any failed uploads you want to send to the new provider. If vectors or active indexing exist, the migrator refuses the change and preserves the existing data.
 
-The production build, disposable PostgreSQL tests, desktop/mobile browser flows, and one-command Compose startup were exercised. The live run reached OpenAI and stopped at a project quota error during indexing. See [evaluation results](docs/evaluation.md) for counts, fixture metrics, and limitations.
+The production build, disposable PostgreSQL tests, desktop/mobile browser flows, and one-command Compose startup were exercised. Live evaluation outcomes are recorded separately from the deterministic fixture results. See [evaluation results](docs/evaluation.md) for counts, fixture metrics, and limitations.
 
 ## Submission
 

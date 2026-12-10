@@ -1,14 +1,16 @@
 import { setTimeout as delay } from "node:timers/promises";
 import OpenAI from "openai";
+import { z } from "zod";
 import pgvector from "pgvector";
 import { recordUsage } from "./telemetry.js";
 import type { Config } from "./config.js";
 
-export type ProviderFailure = "AI_QUOTA" | "AI_ACCESS" | "AI_UNAVAILABLE";
+export type ProviderFailure = "AI_QUOTA" | "AI_ACCESS" | "AI_INPUT_LIMIT" | "AI_UNAVAILABLE";
 
 const failureMessage: Record<ProviderFailure, string> = {
-  AI_QUOTA: "The OpenAI API project has reached a quota or spending limit. Check its credits and limits before retrying.",
-  AI_ACCESS: "The OpenAI API project could not access the configured model. Check its key and model permissions.",
+  AI_QUOTA: "The AI provider project has reached a quota or spending limit. Check its credits and limits before retrying.",
+  AI_ACCESS: "The AI provider project could not access the configured model. Check its key and model permissions.",
+  AI_INPUT_LIMIT: "The input exceeds the AI provider’s indexing limit. Use a shorter document or question.",
   AI_UNAVAILABLE: "The AI provider could not complete the request. Try again shortly.",
 };
 
@@ -37,8 +39,10 @@ export type StructuredRequest = {
   signal?: AbortSignal;
 };
 
+export type EmbeddingPurpose = "document" | "query";
+
 export interface Ai {
-  embed(texts: string[], signal?: AbortSignal): Promise<number[][]>;
+  embed(texts: string[], signal?: AbortSignal, purpose?: EmbeddingPurpose): Promise<number[][]>;
   structured(request: StructuredRequest): Promise<unknown>;
 }
 
@@ -73,7 +77,7 @@ function safeFailure(error: unknown) {
   return providerFailure();
 }
 
-export function openAi(settings: Config): Ai {
+function openAi(settings: Config): Ai {
   if (!settings.OPENAI_API_KEY?.trim()) throw new Error("OPENAI_API_KEY is required to start the API and ingestion worker.");
   const client = new OpenAI({ apiKey: settings.OPENAI_API_KEY, timeout: 25000, maxRetries: 0, logLevel: "off" });
   return {
@@ -113,4 +117,104 @@ export function openAi(settings: Config): Ai {
       }
     },
   };
+}
+
+
+const geminiApi = "https://generativelanguage.googleapis.com/v1beta/models/";
+const embeddingUsage = z.object({ promptTokenCount: z.number().int().nonnegative().optional() });
+const geminiEmbeddings = z.object({
+  embeddings: z.array(z.object({ values: z.array(z.number()) })),
+  usageMetadata: embeddingUsage.optional(),
+});
+const geminiGeneration = z.object({
+  candidates: z.array(z.object({
+    finishReason: z.string().optional(),
+    content: z.object({ parts: z.array(z.object({ text: z.string().optional(), thought: z.boolean().optional() })) }).optional(),
+  })).optional(),
+  usageMetadata: z.object({
+    promptTokenCount: z.number().int().nonnegative(),
+    candidatesTokenCount: z.number().int().nonnegative().optional(),
+    thoughtsTokenCount: z.number().int().nonnegative().optional(),
+  }).optional(),
+});
+const geminiError = z.object({ error: z.object({
+  details: z.array(z.object({ reason: z.string().optional(), violations: z.array(z.object({ quotaValue: z.union([z.number(), z.string()]).optional() })).optional() })).optional(),
+}).optional() });
+
+function geminiAi(settings: Config): Ai {
+  const key = settings.GEMINI_API_KEY;
+  if (!key) throw new Error("GEMINI_API_KEY is required when AI_PROVIDER=gemini.");
+  const apiKey = key;
+
+  async function call(model: string, method: "batchEmbedContents" | "generateContent", body: unknown, signal?: AbortSignal) {
+    let response: Response;
+    try {
+      const timeout = AbortSignal.timeout(30000);
+      response = await fetch(geminiApi + encodeURIComponent(model) + ":" + method, {
+        method: "POST", redirect: "error",
+        headers: { "x-goog-api-key": apiKey, "Content-Type": "application/json" },
+        body: JSON.stringify(body), signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
+      });
+    } catch {
+      signal?.throwIfAborted();
+      throw new ProviderError(true);
+    }
+    const data: unknown = await response.json().catch(() => undefined);
+    if (!response.ok) {
+      const error = geminiError.safeParse(data);
+      const details = error.success ? error.data.error?.details : undefined;
+      const quota = response.status === 429 && details?.some((detail) => detail.reason === "QUOTA_EXCEEDED" ||
+        detail.violations?.some(({ quotaValue }) => quotaValue === 0 || quotaValue === "0"));
+      throw providerFailure(response.status, quota ? "insufficient_quota" : undefined);
+    }
+    return data;
+  }
+
+  return {
+    async embed(texts, signal, purpose = "document") {
+      const start = performance.now();
+      const prefix = purpose === "query" ? "task: question answering | query: " : "title: none | text: ";
+      // Leave headroom below the model’s 8,192-token input window, even for byte-level tokens.
+      const inputs = texts.map((text) => prefix + text);
+      if (inputs.some((text) => Buffer.byteLength(text) > 8000)) throw new ProviderError(false, "AI_INPUT_LIMIT");
+      const requests = inputs.map((text) => ({
+        model: "models/" + settings.EMBEDDING_MODEL,
+        content: { parts: [{ text }] },
+        outputDimensionality: settings.EMBEDDING_DIMENSIONS,
+      }));
+      const result = geminiEmbeddings.safeParse(await call(settings.EMBEDDING_MODEL, "batchEmbedContents", { requests }, signal));
+      if (!result.success || result.data.embeddings.length !== texts.length || result.data.embeddings.some(({ values }) => !validVector(values))) {
+        throw new ProviderError(false);
+      }
+      if (result.data.usageMetadata?.promptTokenCount !== undefined) recordUsage("embedding", result.data.usageMetadata.promptTokenCount, 0,
+        Math.round(performance.now() - start), settings.TELEMETRY_ENABLED);
+      return result.data.embeddings.map(({ values }) => values);
+    },
+    async structured(request) {
+      const start = performance.now();
+      const result = geminiGeneration.safeParse(await call(settings.CHAT_MODEL, "generateContent", {
+        systemInstruction: { parts: [{ text: request.system }] },
+        contents: [{ role: "user", parts: [{ text: JSON.stringify(request.input) }] }],
+        generationConfig: {
+          responseMimeType: "application/json", responseJsonSchema: request.schema, maxOutputTokens: request.maxTokens,
+          ...(settings.CHAT_MODEL === "gemini-3.1-flash-lite" ? { thinkingConfig: { thinkingLevel: "MINIMAL" } } :
+            settings.CHAT_MODEL === "gemini-2.5-flash-lite" ? { thinkingConfig: { thinkingBudget: 0 } } : {}),
+        },
+      }, request.signal));
+      if (!result.success) return null;
+      const { candidates, usageMetadata: usage } = result.data;
+      if (usage) recordUsage(request.name === "verify_evidence" ? "verification" : "generation",
+        usage.promptTokenCount, (usage.candidatesTokenCount ?? 0) + (usage.thoughtsTokenCount ?? 0),
+        Math.round(performance.now() - start), settings.TELEMETRY_ENABLED);
+      const candidate = candidates?.[0];
+      if (candidate?.finishReason !== "STOP") return null;
+      const text = candidate.content?.parts.filter((part) => !part.thought).map((part) => part.text ?? "").join("");
+      if (!text) return null;
+      try { return JSON.parse(text) as unknown; } catch { return null; }
+    },
+  };
+}
+
+export function createAi(settings: Config): Ai {
+  return settings.AI_PROVIDER === "gemini" ? geminiAi(settings) : openAi(settings);
 }

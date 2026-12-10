@@ -10,10 +10,16 @@ export function testConfig(origin = "http://localhost:3000") {
   return configSchema.parse({ DATABASE_URL: url, APP_ORIGIN: origin, MAX_FILE_BYTES: 1024 * 1024, TELEMETRY_ENABLED: "false" });
 }
 
-export async function freshTestDatabase(origin?: string) {
+export async function freshTestDatabase(origin?: string, embeddingModel?: string) {
   const settings = testConfig(origin);
   const db = connect(settings.DATABASE_URL);
-  await migrate(db, settings.EMBEDDING_MODEL);
-  await db.query("TRUNCATE users CASCADE");
-  return { db, settings };
+  try {
+    const { rows: [row] } = await db.query<{ has_users: boolean }>("SELECT to_regclass('public.users') IS NOT NULL AS has_users");
+    if (row?.has_users) await db.query("TRUNCATE users CASCADE");
+    await migrate(db, embeddingModel ?? settings.EMBEDDING_MODEL);
+    return { db, settings };
+  } catch (error) {
+    await db.end();
+    throw error;
+  }
 }

@@ -30,7 +30,7 @@ function subscribeToWidth(change: () => void) {
 const isNarrow = () => window.matchMedia(narrowQuery).matches;
 const isWideServer = () => false;
 
-export function Workspace({ user }: { user: User }) {
+export function Workspace({ user, provider }: { user: User; provider: "Google Gemini" | "OpenAI" }) {
   const search = useSearchParams();
   const narrow = useSyncExternalStore(subscribeToWidth, isNarrow, isWideServer);
   const chatId = search.get("chat");
@@ -538,7 +538,7 @@ export function Workspace({ user }: { user: User }) {
         {action.kind === "upload" ? <>
           <p>{action.document ? "Replace “" + action.document.name + "”? The current file, searchable data, and all chats and notes are removed as soon as the replacement is accepted." :
             "Choose a text-based PDF or UTF-8 TXT file (up to 20 MB). When it is ready, the workspace clears earlier chats and notes."}</p>
-          <p className="privacy-copy">OpenAI processes extracted text for indexing and selected passages and questions for answers. Provider retention depends on your API project. Use synthetic or nonconfidential files in this take-home.</p>
+          <p className="privacy-copy">{provider} processes extracted text for indexing and selected passages and questions for answers. Provider retention depends on your API project. Use synthetic or nonconfidential files in this take-home.</p>
           <label className="pick-file"><Upload size={18} /><span>{file?.name ?? "Choose PDF or TXT"}</span><input type="file" aria-label="Choose PDF or TXT" accept=".pdf,.txt,application/pdf,text/plain" disabled={working} onChange={(event) => setFile(event.target.files?.[0] ?? null)} /></label>
           {working && <div role="status"><progress max={100} value={progress ?? undefined} /> {progress === null ? "Uploading…" : progress === 100 ? "Saving upload…" : progress + "%"}</div>}
         </> : action.kind === "delete" ? <>

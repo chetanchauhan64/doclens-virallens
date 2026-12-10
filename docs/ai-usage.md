@@ -30,3 +30,7 @@ The actual runtime model prompts are the generator and verifier strings in [grou
 The user asked to finish the remaining PRD work, run the evaluation with the local OpenAI key, and align the workspace with the supplied screenshot. The implementation carried over the three-pane source, chat, and research workflow using original DocLens styling. The reference supplied no application data.
 
 The original adapter treated every OpenAI 429 as retryable. When the synthetic live run failed at ingestion, a direct provider check identified a quota response. The adapter now classifies quota and access errors separately and leaves quota jobs in a visible failed state. The provider unit test distinguishes quota exhaustion from transient throttling, and the live evaluator produced the sanitized `AI_QUOTA` result.
+
+## Gemini follow-up
+
+The user replaced the provider key with a Gemini key. The integration retained the existing local document index and citation verifier. The first Gemini adapter draft sent `autoTruncate` in each batch item. The live adapter rejected the synthetic batch, while a probe using the documented request fields returned two 1,536-dimensional vectors. The implementation now omits the extra field, imposes a conservative input byte limit, and verifies the returned vector dimensions and batch count.

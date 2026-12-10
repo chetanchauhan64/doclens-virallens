@@ -13,8 +13,12 @@ const current = `owner_id=$1 AND id=$2 AND document_id=$3 AND version=$4 AND lea
   AND state='processing' AND lease_until > clock_timestamp()`;
 const parameters = (job: Job) => [job.owner_id, job.id, job.document_id, job.version, job.lease_token] as const;
 
-export async function claim(db: Database): Promise<Job | null> {
+export async function claim(db: Database, embeddingModel?: string): Promise<Job | null> {
   return transaction(db, async (client) => {
+    if (embeddingModel !== undefined) {
+      const profile = await client.query("SELECT 1 FROM embedding_profile WHERE model=$1 AND dimensions=1536 FOR SHARE", [embeddingModel]);
+      if (!profile.rowCount) return null;
+    }
     const { rows: [owner] } = await client.query<{ id: string }>(`
       SELECT u.id FROM users u WHERE EXISTS (SELECT 1 FROM ingestion_jobs WHERE owner_id=u.id AND ${due})
       ORDER BY (SELECT min(available_at) FROM ingestion_jobs WHERE owner_id=u.id AND ${due}), u.id
@@ -130,7 +134,7 @@ export async function processJob(db: Database, config: Config, ai: Ai, job: Job,
 export async function work(db: Database, config: Config, ai: Ai, signal: AbortSignal) {
   while (!signal.aborted) {
     try {
-      const job = await claim(db);
+      const job = await claim(db, config.EMBEDDING_MODEL);
       if (job) {
         await processJob(db, config, ai, job, signal);
         continue;

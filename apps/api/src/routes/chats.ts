@@ -12,7 +12,7 @@ const chunkFields = `c.id,c.document_id,d.name AS filename,c.version,c.text,c.pa
 const chunkJoin = `FROM chunks c JOIN documents d ON (d.owner_id,d.id,d.version)=(c.owner_id,c.document_id,c.version)`;
 type MessageRow = { id: string; role: "user" | "assistant"; content: string | AnswerBody; source_refs: SourceRef[] };
 
-export function chatRoutes(db: Database, ai: Ai) {
+export function chatRoutes(db: Database, ai: Ai, embeddingModel: string) {
   const router = Router();
   const active = new Set<string>();
   const askLimit = limit(10, 60_000, (_req, res) => signedIn(res).id);
@@ -118,13 +118,16 @@ export function chatRoutes(db: Database, ai: Ai) {
       let result = insufficient();
       if (!isControlRequest(input.question)) {
         try {
-          const [vector] = await retryProvider(() => ai.embed([terms.semantic], signal), signal);
+          const profile = await db.query("SELECT 1 FROM embedding_profile WHERE model=$1 AND dimensions=1536", [embeddingModel]);
+          if (!profile.rowCount) throw new ApiError(503, "MODEL_MISMATCH", "Restart the API with the database’s configured embedding model.");
+          const [vector] = await retryProvider(() => ai.embed([terms.semantic], signal, "query"), signal);
           evidence = await retrieve(db, owner, snapshot.revision, snapshot.documents, vector!, terms.lexical);
           result = await ground(ai, input.question, snapshot.prior, evidence, signal);
         } catch (error) {
           if (disconnected.signal.aborted) return;
           const { rows: [current] } = await db.query<{ corpus_revision: string }>("SELECT corpus_revision FROM users WHERE id=$1", [owner]);
           if (current && Number(current.corpus_revision) !== snapshot.revision) throw staleCorpus(Number(current.corpus_revision));
+          if (error instanceof ApiError) throw error;
           if (error instanceof ProviderError) throw new ApiError(503, error.code, error.message);
           throw new ApiError(503, "AI_UNAVAILABLE", "The answer service could not finish. Please retry.");
         }

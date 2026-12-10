@@ -7,7 +7,7 @@ const abstention = "I couldn't find enough evidence in your selected documents t
 export const insufficient = (): Grounded => ({ status: "insufficient_evidence", claims: [], refs: [], explanation: abstention });
 type Grounded = AnswerBody & { refs: SourceRef[] };
 
-const citation = z.strictObject({ sourceId: z.string().regex(/^S[1-8]$/), quote: z.string().trim().min(7).max(1400) });
+const citation = z.strictObject({ sourceId: z.enum(["S1", "S2", "S3", "S4", "S5", "S6", "S7", "S8"]), quote: z.string().trim().min(7).max(1400) });
 const claim = z.strictObject({ text: z.string().trim().min(1).max(600), citations: z.array(citation).min(1).max(5) });
 const modelAnswer = z.strictObject({
   status: z.enum(["answered", "partial", "insufficient_evidence"]),
