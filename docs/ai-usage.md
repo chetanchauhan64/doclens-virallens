@@ -34,3 +34,7 @@ The original adapter treated every OpenAI 429 as retryable. When the synthetic l
 ## Gemini follow-up
 
 The user replaced the provider key with a Gemini key. The integration retained the existing local document index and citation verifier. The first Gemini adapter draft sent `autoTruncate` in each batch item. The live adapter rejected the synthetic batch, while a probe using the documented request fields returned two 1,536-dimensional vectors. The implementation now omits the extra field, imposes a conservative input byte limit, and verifies the returned vector dimensions and batch count.
+
+## Final audit
+
+The final user brief directed Codex to compare the working app with the original assignment, verify the six user concerns, preserve the genuine Git history, and publish only after the release checks passed. The user reported manually checking the existing application. Codex reproduced an issue in its original shared login and signup form using Chromium with JavaScript disabled. The form depended on the React submit handler and fell back to a native GET, placing credentials in the URL. Codex set the form method to POST. A [browser regression test](../tests/e2e/workspace.spec.ts) observed the GET before the fix and passed after verifying POST with an empty query string on both routes.

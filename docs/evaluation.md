@@ -43,3 +43,20 @@ With a project that can use the configured models, run the following command wit
 ```bash
 node --env-file=.env --import tsx scripts/evaluate.ts --live
 ```
+
+## Final engineering audit
+
+The audit used a temporary export of the Git tree, a disposable PostgreSQL 17/pgvector container for automated tests, and a separate Compose project for the live check. The first `npm ci` timed out. The retry with `--prefer-offline --no-audit` installed the locked dependencies, and a separate `npm audit` reported zero known vulnerabilities.
+
+| Check | Command | Observed result |
+| --- | --- | --- |
+| Static checks | `npm run lint`, `npm run typecheck` | Both passed. |
+| Unit and integration | `npm run test:unit`, `npm run test:integration` | 12 unit and 14 integration tests passed. |
+| Production build and browser | `npm run build -w @doclens/web`, `npm run test:e2e` | Build passed. Five browser tests passed and the opt-in recording test was skipped in the standard run. The auth regression failed before the fix and passed after it. |
+| Deterministic evaluation | `npm run eval -- --fixture` | Six of six scenarios passed. Evidence recall@8 was 4/4 and abstention was 2/2. The six local requests measured 7 ms p50 and 17 ms p95. |
+| Compose startup | `docker compose config --quiet`, `docker compose up --build -d --wait` | After adding a web health check, Compose waited for the public readiness route. Both migrations ran and PostgreSQL reported pgvector 0.8.2 and the configured 1,536-dimensional Gemini profile. Two synthetic accounts and their two documents persisted through a normal Compose down and up. |
+| Workflow and demo | `actionlint .github/workflows/quality.yml` and Chromium playback | Workflow validation passed locally. Hosted CI is pending the GitHub push. The existing live demo played at 1,440 × 900 and 84.36 seconds. |
+
+Provider keys and database credentials were absent from the web container environment. The API and worker agreed on `gemini-3.1-flash-lite` and `gemini-embedding-2` at 1,536 dimensions. Redacted Gitleaks checks covered reachable history and staged changes. A complementary scan checked file blobs and built browser assets against credential patterns and the configured local secret values.
+
+Both fresh attempts at the live walkthrough indexed the synthetic table PDF and returned HTTP 503 on the first chat question. In a diagnostic run, direct Gemini generation returned 200, and query embedding, retrieval, and answer generation all completed. The call to verify the evidence hit its 30-second provider deadline, and the retry exhausted the overall 45-second answer deadline. DocLens surfaced the failure without publishing an unchecked answer. The earlier successful live recording remains available. [Live recording](demo.md)

@@ -1,10 +1,10 @@
 # DocLens
 
-DocLens is a private document workspace that uses retrieval-augmented generation (RAG) to answer questions with inspectable citations. Upload a text-based PDF or UTF-8 text file and select the sources to search. The source inspector shows the document version and the physical PDF page or text line range. When the evidence is incomplete, DocLens can give a partial answer or abstain.
+DocLens is a private workspace for asking questions about documents. Upload a text-based PDF or UTF-8 text file, select the sources to search, and check each answer against its cited passage. The source inspector shows the document version and the physical PDF page or text line range. When the evidence is incomplete, DocLens can give a partial answer or abstain.
 
-Built for the ViralLens take-home with TypeScript, Next.js, Express, PostgreSQL, and pgvector.
+Built for the ViralLens take-home with TypeScript, Next.js, Tailwind CSS, Express, PostgreSQL, and pgvector. DocLens implements its retrieval and citation pipeline directly with PostgreSQL, PDF.js, and provider APIs.
 
-[Demo walkthrough](docs/demo.md) · [Architecture and API](docs/architecture.md) · [Evaluation](docs/evaluation.md)
+[Demo walkthrough](docs/demo.md) · [Architecture and API](docs/architecture.md) · [Evaluation](docs/evaluation.md) · [Submission checklist](docs/submission-checklist.md)
 
 ![DocLens workspace showing the source library, a cited answer, and the private research desk](docs/workspace.png)
 
@@ -25,7 +25,7 @@ You’ll need Git, Docker with Compose v2, and an API key from Google Gemini or 
    | Google Gemini | `AI_PROVIDER=gemini` and `GEMINI_API_KEY` | `gemini-3.1-flash-lite` | `gemini-embedding-2` |
    | OpenAI | `AI_PROVIDER=openai` and `OPENAI_API_KEY` | `gpt-4.1-mini` | `text-embedding-3-small` |
 
-   Leave `CHAT_MODEL` and `EMBEDDING_MODEL` blank to use those defaults. When `AI_PROVIDER` is blank, DocLens can infer the provider from a single configured key. The local `.env` is ignored by Git.
+   Leave `CHAT_MODEL` and `EMBEDDING_MODEL` blank to use those defaults. DocLens can infer the provider when exactly one key is configured. The local `.env` is ignored by Git.
 
 2. Start the database, migrations, ingestion worker, API, and web app.
 
@@ -64,7 +64,20 @@ flowchart LR
 - **Ingestion.** The API validates the upload and stores the original file with a durable job. A separate worker leases the job, extracts page-aware text with PDF.js, reconstructs regular table rows where possible, and embeds the chunks. It publishes the index only for the current document version and lease.
 - **Retrieval and citations.** The API ranks the signed-in user’s selected, ready document versions using PostgreSQL full-text search and exact cosine similarity, combined with reciprocal rank fusion. It checks the model’s structured response for valid source IDs, exact quotes, and numeric literals. A second model pass checks whether the cited text supports the claims.
 - **Replacement and deletion.** Replacement removes the prior version from search immediately and queues the new version under the same document ID. Deletion removes the stored file, chunks, and ingestion job from the live database. Either action, or a newly ready upload, advances the corpus revision and clears the owner’s chats and notes. Revision and lease checks prevent older requests and jobs from publishing stale content.
-- **Session and storage boundaries.** Express enforces ownership and checks the request origin on writes. Passwords use Argon2id, and revocable session tokens are hashed at rest and carried in HttpOnly cookies. Private API responses use `Cache-Control: no-store`. Browser workspace state is held in memory.
+- **Session and storage boundaries.** Express checks ownership and the request origin. Passwords use Argon2id, and revocable session tokens are hashed at rest and carried in HttpOnly cookies. Private API responses use `Cache-Control: no-store`. Browser workspace state is held in memory.
+- **Untrusted evidence.** The provider receives document text and filenames in a bounded data payload. Generation has no tools. The server validates structured answers, and React displays cited text as text. See the [threat model and residual risks](docs/security.md).
+
+## Repository structure
+
+| Path | Contents |
+| --- | --- |
+| `apps/web/` | Next.js workspace and same-origin API proxy |
+| `apps/api/` | Express routes, access control, retrieval, and answer validation |
+| `apps/worker/` | PDF and text parsing, chunking, and durable indexing |
+| `packages/core/`, `packages/shared/` | Server-only database and AI adapters, plus shared request and response contracts |
+| `db/migrations/` | PostgreSQL schema and ordered migrations |
+| `tests/`, `scripts/` | Synthetic fixtures, regression suites, and evaluation |
+| `docs/` | Architecture, security, decisions, evaluation, and submission materials |
 
 ## Privacy and limits
 
@@ -74,8 +87,7 @@ The configured provider receives extracted text for embedding and selected passa
 - **Extraction.** DocLens supports text-based PDFs and UTF-8 text. PDF reading order and table reconstruction are heuristic. Complex tables and scanned pages can lose structure or require OCR. Mixed PDFs report omitted pages.
 - **Grounding.** Quote and numeric checks catch some errors, and the verifier can still misinterpret valid evidence. Answers cover the passages retrieved for the current question.
 - **Scale.** Exact vector search and storing originals in PostgreSQL keep indexing and deletion straightforward for small workspaces. Clearing chats and notes on a corpus change trades conversation continuity for simple, explicit deletion of derived content.
-
-DOCX support, OCR, inline PDF preview, account recovery, and shared workspaces are outside the take-home scope.
+- **Scope.** OCR and DOCX would add separate extraction and evaluation paths. Shared workspaces would require a permissions model beyond individual ownership. Account recovery and email verification require an outbound identity workflow. The take-home focuses on private, evidence-grounded Q&A. [Engineering decisions](docs/decisions.md)
 
 ## Verification
 
@@ -107,7 +119,7 @@ npm run eval -- --fixture
 
 In PowerShell, use `$env:TEST_DATABASE_URL` to set the connection string. To use a locally installed Chrome or Chromium, set `PLAYWRIGHT_CHROMIUM_EXECUTABLE` to its binary path. Browser tests run the production frontend against Express, PostgreSQL, and the worker using a deterministic test provider.
 
-For live evaluation with the key in `.env`, keep `TEST_DATABASE_URL` pointed at the disposable database and run the evaluator.
+For live evaluation with the key in `.env`, keep `TEST_DATABASE_URL` pointed at the disposable database and run:
 
 ```bash
 node --env-file=.env --import tsx scripts/evaluate.ts --live
@@ -115,9 +127,9 @@ node --env-file=.env --import tsx scripts/evaluate.ts --live
 
 | Check | Recorded result |
 | --- | --- |
-| Automated regression | 12 unit, 14 PostgreSQL integration, and 4 browser tests passed. |
+| Automated regression | 12 unit, 14 PostgreSQL integration, and 5 browser tests passed. |
 | Deterministic retrieval | All six cases met expectations. Evidence recall was 4/4 on answerable questions. |
-| Live Gemini | The Compose smoke test returned the expected table answer with citations. The broader run met expectations in four of six cases, with one upstream error and one abstention on a partial question. |
+| Live Gemini | The saved demo returned the expected table answers with citations. A fresh audit indexed its synthetic PDF, but live evidence verification timed out during the first question. The broader earlier run met expectations in four of six cases. |
 | Live OpenAI | The attempted run reached the provider and stopped at an embedding quota error. |
 
 [Full results and limitations](docs/evaluation.md)
@@ -125,14 +137,16 @@ node --env-file=.env --import tsx scripts/evaluate.ts --live
 ## Local operations
 
 - **Restart and health.** Use `docker compose ps` to inspect service status. The running stack exposes readiness at [http://localhost:3000/api/health/ready](http://localhost:3000/api/health/ready). Reapply `docker compose up --build -d` after changing `.env` so Compose picks up the new settings. If you change `WEB_PORT`, make `APP_ORIGIN` match the browser origin exactly.
-- **Switch providers.** Run `docker compose stop api worker` before switching embedding models. An empty index can adopt the new model while preserving uploads and accounts. The migration refuses the change while vectors, ready documents, or active indexing exist. After the switch, use **Retry** for failed uploads you want to index with the new provider.
+- **Switch providers.** Stop the API and worker before switching embedding models. An empty index can adopt the new model while preserving uploads and accounts. The migration refuses the change while vectors, ready documents, or active indexing exist. After the switch, use **Retry** for failed uploads you want to index with the new provider.
+- **Check provider errors.** `AI_QUOTA` means the configured project has exhausted its allocation or has no usable quota. `AI_ACCESS` points to credentials or model access. Check the provider project and tier separately for embeddings and chat, then retry the failed upload or question.
 - **Stop the stack.** `docker compose down` preserves the database volume. `docker compose down -v` deletes it and its contents.
 
 ## Project materials
 
 | Resource | Contents |
 | --- | --- |
-| [Assignment brief](docs/assignment.pdf) and [PRD](PRD.md) | Take-home requirements, scope, and delivery status |
+| [PRD](PRD.md) and [submission checklist](docs/submission-checklist.md) | Take-home requirements, scope, and delivery status |
 | [Architecture and API](docs/architecture.md) | Service responsibilities, request boundaries, and route reference |
+| [Security](docs/security.md) and [engineering decisions](docs/decisions.md) | Controls, residual risks, and trade-offs |
 | [AI usage](docs/ai-usage.md) and [engineering instructions](AGENTS.md) | Agent workflow, observed mistakes, fixes, and verification |
 | [Demo walkthrough](docs/demo.md) | A captioned live Gemini recording and reproduction instructions |
