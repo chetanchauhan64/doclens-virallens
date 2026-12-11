@@ -38,3 +38,7 @@ The user replaced the provider key with a Gemini key. The integration retained t
 ## Final audit
 
 The final user brief directed Codex to compare the working app with the original assignment, verify the six user concerns, preserve the genuine Git history, and publish only after the release checks passed. The user reported manually checking the existing application. Codex reproduced an issue in its original shared login and signup form using Chromium with JavaScript disabled. The form depended on the React submit handler and fell back to a native GET, placing credentials in the URL. Codex set the form method to POST. A [browser regression test](../tests/e2e/workspace.spec.ts) observed the GET before the fix and passed after verifying POST with an empty query string on both routes.
+
+## Hosted startup
+
+Codex gave the user an inline Docker Command that worked in a local shell. Render passed the quoted command body to Bash as a filename, and the user’s deploy log recorded exit status 127 before the database migration ran. Codex moved the startup body into a file and verified that invoking Bash with the file path ran the migrations and started both the API and the ingestion worker in a disposable Docker stack.
