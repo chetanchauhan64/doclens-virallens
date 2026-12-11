@@ -94,12 +94,31 @@ jobs:
             org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
             org.opencontainers.image.revision=${{ github.sha }}
       - name: Verify published tags
+        timeout-minutes: 4
         env:
           IMAGE: ${{ steps.image.outputs.name }}
           EXPECTED_DIGEST: ${{ steps.build.outputs.digest }}
         run: |
-          for tag in latest "$GITHUB_SHA"; do
-            digest=$(docker buildx imagetools inspect --format '{{.Manifest.Digest}}' "$IMAGE:$tag")
-            test "$digest" = "$EXPECTED_DIGEST"
-            printf '%s:%s %s\n' "$IMAGE" "$tag" "$digest"
+          if [[ ! "$EXPECTED_DIGEST" =~ ^sha256:[a-f0-9]{64}$ ]]; then
+            printf '::error::Build did not return a valid image digest.\n'
+            exit 1
+          fi
+
+          for tag in "$GITHUB_SHA" latest; do
+            reference="$IMAGE:$tag"
+            for attempt in {1..6}; do
+              if digest=$(docker buildx imagetools inspect --format '{{.Manifest.Digest}}' "$reference") &&
+                  [[ "$digest" == "$EXPECTED_DIGEST" ]]; then
+                printf '%s %s\n' "$reference" "$digest"
+                break
+              fi
+              if (( attempt == 6 )); then
+                printf '::error::%s expected %s, last observed %s after %s attempts.\n' \
+                  "$reference" "$EXPECTED_DIGEST" "${digest:-unavailable}" "$attempt"
+                exit 1
+              fi
+              printf 'Waiting for %s to resolve to %s (observed %s, attempt %s/6).\n' \
+                "$reference" "$EXPECTED_DIGEST" "${digest:-unavailable}" "$attempt"
+              sleep "$((2 ** attempt))"
+            done
           done
