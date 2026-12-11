@@ -10,6 +10,7 @@ import { materialize, retrievalTerms, retrieve, type Chunk, type Evidence, type 
 const details = `c.id,c.title,c.updated_at AS "updatedAt"`;
 const chunkFields = `c.id,c.document_id,d.name AS filename,c.version,c.text,c.page_number,c.line_start,c.line_end,c.token_count`;
 const chunkJoin = `FROM chunks c JOIN documents d ON (d.owner_id,d.id,d.version)=(c.owner_id,c.document_id,c.version)`;
+const answerTimedOut = () => new ApiError(503, "AI_UNAVAILABLE", "The answer took too long. Your question is still available to retry.");
 type MessageRow = { id: string; role: "user" | "assistant"; content: string | AnswerBody; source_refs: SourceRef[] };
 
 export function chatRoutes(db: Database, ai: Ai, embeddingModel: string) {
@@ -91,7 +92,7 @@ export function chatRoutes(db: Database, ai: Ai, embeddingModel: string) {
     if (active.has(owner)) throw new ApiError(409, "CHAT_IN_PROGRESS", "Wait for your current answer.");
     active.add(owner);
     const disconnected = new AbortController();
-    const signal = AbortSignal.any([disconnected.signal, AbortSignal.timeout(45000)]);
+    const signal = AbortSignal.any([disconnected.signal, AbortSignal.timeout(65000)]);
     const close = () => { if (!res.writableEnded) disconnected.abort(); };
     res.once("close", close);
     try {
@@ -127,13 +128,14 @@ export function chatRoutes(db: Database, ai: Ai, embeddingModel: string) {
           if (disconnected.signal.aborted) return;
           const { rows: [current] } = await db.query<{ corpus_revision: string }>("SELECT corpus_revision FROM users WHERE id=$1", [owner]);
           if (current && Number(current.corpus_revision) !== snapshot.revision) throw staleCorpus(Number(current.corpus_revision));
+          if (signal.aborted) throw answerTimedOut();
           if (error instanceof ApiError) throw error;
           if (error instanceof ProviderError) throw new ApiError(503, error.code, error.message);
           throw new ApiError(503, "AI_UNAVAILABLE", "The answer service could not finish. Please retry.");
         }
       }
       if (disconnected.signal.aborted) return;
-      if (signal.aborted) throw new ApiError(503, "AI_UNAVAILABLE", "The answer service timed out. Please retry.");
+      if (signal.aborted) throw answerTimedOut();
       const answer = await transaction(db, async (client): Promise<Answer> => {
         const revision = await ownerRevision(client, owner);
         if (revision !== snapshot.revision) throw staleCorpus(revision);

@@ -15,17 +15,20 @@ const failureMessage: Record<ProviderFailure, string> = {
 };
 
 export class ProviderError extends Error {
-  constructor(public retryable: boolean, public code: ProviderFailure = "AI_UNAVAILABLE") {
+  constructor(public retryable: boolean, public code: ProviderFailure = "AI_UNAVAILABLE", public retryAfterMs?: number) {
     super(failureMessage[code]);
   }
 }
 
 export async function retryProvider<T>(request: () => Promise<T>, signal: AbortSignal): Promise<T> {
+  signal.throwIfAborted();
   try {
     return await request();
   } catch (error) {
-    if (!(error instanceof ProviderError) || !error.retryable) throw error;
-    await delay(300 + Math.floor(Math.random() * 250), undefined, { signal });
+    signal.throwIfAborted();
+    if (!(error instanceof ProviderError) || !error.retryable || (error.retryAfterMs ?? 0) > 5000) throw error;
+    await delay(Math.max(1000, error.retryAfterMs ?? 0) + Math.floor(Math.random() * 250), undefined, { signal });
+    signal.throwIfAborted();
     return request();
   }
 }
@@ -63,17 +66,24 @@ const quotaCodes = new Set([
   "organization_spend_limit_exceeded", "organization_usage_limit_exceeded",
 ]);
 
-export function providerFailure(status?: number, code?: string | null, type?: string | null) {
+function retryAfter(headers?: Headers) {
+  const value = headers?.get("retry-after")?.trim();
+  if (!value) return undefined;
+  const milliseconds = /^\d+$/.test(value) ? Number(value) * 1000 : Date.parse(value) - Date.now();
+  return Number.isNaN(milliseconds) ? undefined : Math.max(0, milliseconds);
+}
+
+export function providerFailure(status?: number, code?: string | null, type?: string | null, headers?: Headers) {
   if (status === 429 && (quotaCodes.has(code ?? "") || quotaCodes.has(type ?? ""))) {
     return new ProviderError(false, "AI_QUOTA");
   }
   if (status === 401 || status === 403 || status === 404) return new ProviderError(false, "AI_ACCESS");
-  return new ProviderError(!status || [408, 409, 429].includes(status) || status >= 500);
+  return new ProviderError(!status || [408, 409, 429].includes(status) || status >= 500, "AI_UNAVAILABLE", retryAfter(headers));
 }
 
 function safeFailure(error: unknown) {
   if (error instanceof ProviderError) return error;
-  if (error instanceof OpenAI.APIError) return providerFailure(error.status, error.code, error.type);
+  if (error instanceof OpenAI.APIError) return providerFailure(error.status, error.code, error.type, error.headers);
   return providerFailure();
 }
 
@@ -147,25 +157,31 @@ function geminiAi(settings: Config): Ai {
   const apiKey = key;
 
   async function call(model: string, method: "batchEmbedContents" | "generateContent", body: unknown, signal?: AbortSignal) {
+    const timeout = AbortSignal.timeout(30000);
+    const attempt = signal ? AbortSignal.any([signal, timeout]) : timeout;
     let response: Response;
+    let data: unknown;
     try {
-      const timeout = AbortSignal.timeout(30000);
       response = await fetch(geminiApi + encodeURIComponent(model) + ":" + method, {
         method: "POST", redirect: "error",
         headers: { "x-goog-api-key": apiKey, "Content-Type": "application/json" },
-        body: JSON.stringify(body), signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
+        body: JSON.stringify(body), signal: attempt,
       });
+      data = await response.json().catch((error: unknown) => {
+        if (error instanceof SyntaxError) return undefined;
+        throw error;
+      });
+      attempt.throwIfAborted();
     } catch {
       signal?.throwIfAborted();
       throw new ProviderError(true);
     }
-    const data: unknown = await response.json().catch(() => undefined);
     if (!response.ok) {
       const error = geminiError.safeParse(data);
       const details = error.success ? error.data.error?.details : undefined;
       const quota = response.status === 429 && details?.some((detail) => detail.reason === "QUOTA_EXCEEDED" ||
         detail.violations?.some(({ quotaValue }) => quotaValue === 0 || quotaValue === "0"));
-      throw providerFailure(response.status, quota ? "insufficient_quota" : undefined);
+      throw providerFailure(response.status, quota ? "insufficient_quota" : undefined, undefined, response.headers);
     }
     return data;
   }

@@ -52,3 +52,21 @@ it("accepts completed structured JSON and rejects non-final output and invalid e
     responseMimeType: "application/json", responseJsonSchema: { type: "object" },
   });
 });
+
+it("preserves provider retry guidance and cancellation during response body reads", async () => {
+  const controller = new AbortController();
+  const cancelled = new DOMException("Synthetic cancellation", "AbortError");
+  const fetchMock = vi.fn()
+    .mockResolvedValueOnce(Response.json({}, { status: 503, headers: { "Retry-After": "3" } }))
+    .mockResolvedValueOnce({ json: async () => {
+      controller.abort(cancelled);
+      throw cancelled;
+    } });
+  vi.stubGlobal("fetch", fetchMock);
+  const ai = createAi(settings);
+
+  await expect(ai.embed(["Synthetic question"], undefined, "query")).rejects.toMatchObject({
+    code: "AI_UNAVAILABLE", retryable: true, retryAfterMs: 3000,
+  });
+  await expect(ai.embed(["Synthetic question"], controller.signal, "query")).rejects.toBe(cancelled);
+});

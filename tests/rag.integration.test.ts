@@ -96,6 +96,23 @@ it("R01, R02, R04 and R05: stores supported answers, bounds follow-up context an
     .expect(({ body }) => expect(body.messages[1].sources[0].quote).toBe(fact));
 });
 
+it("returns a service error without storing claims when the verifier stays unavailable", async () => {
+  calls = []; embeddings = [];
+  const owner = await account("verifier-outage");
+  const file = await index(owner, policy(30), "agreement.pdf");
+  const thread = await chat(owner);
+  responder = async (call) => {
+    if (call.name === "verify_evidence") throw new ProviderError(true);
+    return extractFact(call, "The notice period is 30 days.");
+  };
+
+  await ask(owner, thread, "What is the notice period?", [file]).expect(503)
+    .expect(({ body }) => expect(body.error.code).toBe("AI_UNAVAILABLE"));
+  expect(calls.map((call) => call.name)).toEqual(["grounded_answer", "verify_evidence", "verify_evidence"]);
+  await request(app).get(path + "/chats/" + thread.id).set("Cookie", owner.cookie).expect(200)
+    .expect(({ body }) => expect(body.messages).toEqual([]));
+});
+
 it("R03 and R06: compares both sources, restricts selection and avoids calling AI without eligible docs", async () => {
   calls = []; embeddings = [];
   const owner = await account("compare");

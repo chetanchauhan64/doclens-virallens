@@ -53,7 +53,7 @@ async function ask(page: Page, text: string) {
   await page.getByRole("textbox", { name: "Ask a question" }).fill(text);
   const [response] = await Promise.all([
     page.waitForResponse((res) => res.request().method() === "POST" &&
-      /^[/]api[/]v1[/]chats[/][^/]+[/]messages$/.test(new URL(res.url()).pathname), { timeout: 52000 }),
+      /^[/]api[/]v1[/]chats[/][^/]+[/]messages$/.test(new URL(res.url()).pathname), { timeout: live ? 72000 : 52000 }),
     page.getByRole("button", { name: "Send question" }).click(),
   ]);
   expect(response.status()).toBe(200);
@@ -64,7 +64,7 @@ async function ask(page: Page, text: string) {
 
 test("Submission walkthrough", async ({ page }, testInfo) => {
   test.skip(process.env.RECORD_BROWSER_TEST !== "1", "Video capture is opt-in.");
-  test.setTimeout(live ? 220000 : 110000);
+  test.setTimeout(live ? 260000 : 110000);
 
   await page.goto("/");
   await caption(page, "DocLens answers questions about your files and shows the passage behind each answer.", 4);
