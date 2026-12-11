@@ -60,3 +60,17 @@ The audit used a temporary export of the Git tree, a disposable PostgreSQL 17/pg
 Provider keys and database credentials were absent from the web container environment. The API and worker agreed on `gemini-3.1-flash-lite` and `gemini-embedding-2` at 1,536 dimensions. Redacted Gitleaks checks covered reachable history and staged changes. A complementary scan checked file blobs and built browser assets against credential patterns and the configured local secret values.
 
 Both fresh attempts at the live walkthrough indexed the synthetic table PDF and returned HTTP 503 on the first chat question. In a diagnostic run, direct Gemini generation returned 200, and query embedding, retrieval, and answer generation all completed. The call to verify the evidence hit its 30-second provider deadline, and the retry exhausted the overall 45-second answer deadline. DocLens surfaced the failure without publishing an unchecked answer. The earlier successful live recording remains available. [Live recording](demo.md)
+
+## Publication verification
+
+The answer deadline increased from 45 to 65 seconds, inside the web proxy’s 90-second limit. Gemini still has a 30-second cap per provider call. An eligible transient failure can retry once, with about one second of jittered backoff or a short provider-supplied delay. A long `Retry-After` ends the attempt, and a caller cancellation prevents further provider calls. The evidence verifier still has to approve every published answer with claims. A new integration test verifies that a repeated verifier failure returns a service error and leaves the chat empty. Gemini quotas vary by project and model. [Gemini retry guidance](https://ai.google.dev/gemini-api/docs/troubleshooting) · [Gemini rate limits](https://ai.google.dev/gemini-api/docs/rate-limits)
+
+The sanitized checkout passed lint, type checking, its production build, 14 unit tests, 15 PostgreSQL integration tests, and five browser regression tests. The recording test remained opt-in. All six deterministic evaluation scenarios passed, with 4/4 evidence recall@8, 2/2 abstentions, and 11 ms p50 and 19 ms p95 over six local requests. An isolated Docker build started all services, applied both migrations, and reported readiness. `npm audit` reported zero known vulnerabilities and `actionlint` validated the workflow.
+
+| Live synthetic scenario | Observed result |
+| --- | --- |
+| Original Atlas equipment fee | HTTP 200 in 33.4 seconds. The browser verified the 450 USD answer and the page 1 table citation. |
+| Unsupported question | HTTP 503 at 53.4 seconds in the browser and again at 34.3 seconds in a focused API recheck. The second failed attempt left the conversation empty. These calls establish safe failure behavior during provider trouble. The deterministic abstention suite and the prior live recording completed successfully. |
+| Replacement and deletion | HTTP 200 in 43.3 seconds with the 520 USD claim and a version 2, page 1 citation. Deletion returned HTTP 404 on subsequent reads of the stored file and dependent chat. |
+
+The submitted 84-second demo was recorded before the timeout change. The update changes retry behavior during slow provider calls, and the recorded product flow still applies. A local review covered the workspace image and 120 sampled frames from all three historical demo recordings. [Demo walkthrough](demo.md)

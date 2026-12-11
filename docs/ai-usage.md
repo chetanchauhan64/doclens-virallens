@@ -1,6 +1,6 @@
 # AI usage
 
-Codex implemented and tested this take-home under [AGENTS.md](../AGENTS.md), [PRD.md](../PRD.md) and the [assignment brief](assignment.pdf). The coding prompt supplied by the user included the following excerpts.
+Codex implemented and tested this take-home using the privately supplied assignment brief and the repository’s [AGENTS.md](../AGENTS.md) and [PRD.md](../PRD.md). The coding prompt supplied by the user included the following excerpts.
 
 > Build the complete working application according to the specifications. Follow the mandatory technology stack and implementation phases defined in the PRD.
 >

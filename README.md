@@ -127,9 +127,9 @@ node --env-file=.env --import tsx scripts/evaluate.ts --live
 
 | Check | Recorded result |
 | --- | --- |
-| Automated regression | 12 unit, 14 PostgreSQL integration, and 5 browser tests passed. |
+| Automated regression | 14 unit, 15 PostgreSQL integration, and 5 browser tests passed in the publication checkout. |
 | Deterministic retrieval | All six cases met expectations. Evidence recall was 4/4 on answerable questions. |
-| Live Gemini | The saved demo returned the expected table answers with citations. A fresh audit indexed its synthetic PDF, but live evidence verification timed out during the first question. The broader earlier run met expectations in four of six cases. |
+| Live Gemini | The publication checks verified the Atlas table answer and its updated version, then verified deletion. Two unsupported-question probes returned a safe HTTP 503. The saved demo includes an earlier successful abstention. |
 | Live OpenAI | The attempted run reached the provider and stopped at an embedding quota error. |
 
 [Full results and limitations](docs/evaluation.md)

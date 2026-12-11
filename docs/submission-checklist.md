@@ -23,7 +23,7 @@ PASS records behavior verified on the available cases. The [evaluation report](e
 
 | Deliverable | Evidence | Status |
 | --- | --- | --- |
-| Git repository with genuine history | Local `main` has the original implementation history. The requested public remote has an unrelated initial commit. Publishing also needs a decision about the supplied assignment PDF, which exists in the local history. | PENDING |
+| Git repository with genuine history | The submission history integrates the remote’s initial commit and preserves the original development sequence. Filtering the private assignment PDF changes the affected commit IDs. The original repository and assignment remain private. | PASS |
 | A way to run the app | [Quick start](../README.md#quick-start) documents one Compose command after environment setup. An isolated build exercised PostgreSQL, migrations, the API, worker, and frontend. | PASS |
 | README | [README](../README.md), [architecture](architecture.md), [security](security.md), and [engineering decisions](decisions.md) explain running, design, trade-offs, exclusions, and risks. | PASS |
 | AI setup and one observed mistake | [AGENTS.md](../AGENTS.md), [PRD.md](../PRD.md), and [AI usage](ai-usage.md) preserve the actual instructions and regression evidence. | PASS |
