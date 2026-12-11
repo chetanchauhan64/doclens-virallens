@@ -77,6 +77,57 @@ test("sign-in starts the backend before submitting credentials", async ({ page, 
   }
 });
 
+test("clears the sent draft immediately and refreshes the open conversation", async ({ page, baseURL }) => {
+  await signup(page, "chat-refresh@example.test");
+  await upload(page, "notice.pdf", policy(30));
+  await expect(page.getByRole("checkbox", { name: "Use notice.pdf" })).toBeChecked();
+  const composer = page.getByRole("textbox", { name: "Ask a question" });
+  const transcript = page.getByLabel("Messages");
+  const question = "What is the notice period?";
+  const nextDraft = "Where should I send the notice?";
+  let releaseAnswer!: () => void;
+  const answerReady = new Promise<void>((resolve) => { releaseAnswer = resolve; });
+  await page.route("**/api/v1/chats/*/messages", async (route) => {
+    await answerReady;
+    await route.continue();
+  });
+  try {
+    await ask(page, question);
+    await expect(composer).toHaveValue("");
+    await expect(transcript.getByText(question, { exact: true })).toHaveCount(1);
+    await composer.fill(nextDraft);
+    releaseAnswer();
+    await expect(transcript.getByText("The notice period is 30 days.", { exact: true })).toBeVisible();
+    await expect(transcript.getByText(question, { exact: true })).toHaveCount(1);
+    await expect(composer).toHaveValue(nextDraft);
+
+    const chatUrl = page.url();
+    const chatId = new URL(chatUrl).searchParams.get("chat");
+    const chatPath = `/api/v1/chats/${chatId}`;
+    const history = await page.request.get(chatPath);
+    const { corpusRevision } = await history.json();
+    const secondQuestion = "Could you confirm the notice period?";
+    expect((await page.request.post(`${chatPath}/messages`, {
+      data: { question: secondQuestion, corpusRevision }, headers: { Origin: baseURL! },
+    })).status()).toBe(200);
+    await expect(transcript.getByText(secondQuestion, { exact: true })).toHaveCount(0);
+    await page.getByRole("button", { name: "Refresh workspace" }).click();
+    await expect(transcript.getByText(secondQuestion, { exact: true })).toBeVisible();
+    await expect(page).toHaveURL(chatUrl);
+    await expect(composer).toHaveValue(nextDraft);
+
+    await page.route("**/api/v1/chats/*/messages", (route) => route.fulfill({
+      status: 503, json: { error: { code: "AI_UNAVAILABLE", message: "The AI provider could not complete the request." } },
+    }), { times: 1 });
+    await page.getByRole("button", { name: "Send question" }).click();
+    await expect(page.getByRole("main").getByRole("alert")).toHaveText("The AI provider could not complete the request.");
+    await expect(composer).toHaveValue(nextDraft);
+    await expect(transcript.getByText(nextDraft, { exact: true })).toHaveCount(0);
+  } finally {
+    releaseAnswer();
+  }
+});
+
 test("E01/D04: signup, check citations, replace and delete across tabs", async ({ page, context, browser }) => {
   await signup(page, "browser-owner@example.test");
   await upload(page, "agreement.pdf", policy(30));

@@ -52,7 +52,8 @@ export function Workspace({ user, provider }: { user: User; provider: "Google Ge
   const [progress, setProgress] = useState<number | null>(null);
   const [working, setWorking] = useState(false);
   const [question, setQuestion] = useState("");
-  const [pending, setPending] = useState("");
+  const [pending, setPending] = useState<{ text: string; chatId: string | null } | null>(null);
+  const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState("");
   const [actionError, setActionError] = useState("");
   const [notice, setNotice] = useState("");
@@ -61,6 +62,7 @@ export function Workspace({ user, provider }: { user: User; provider: "Google Ge
   const pollBackoff = useRef(0);
   const syncFlight = useRef<Promise<void> | null>(null);
   const libraryEpoch = useRef(0);
+  const conversationEpoch = useRef(0);
   const messagesEnd = useRef<HTMLDivElement>(null);
   const sourceTrigger = useRef<HTMLButtonElement | null>(null);
   const sourceClose = useRef<HTMLButtonElement>(null);
@@ -68,10 +70,11 @@ export function Workspace({ user, provider }: { user: User; provider: "Google Ge
   const composer = useRef<HTMLTextAreaElement>(null);
   const scrollToMessage = useRef<string | null>(null);
   const channel = useRef<BroadcastChannel | null>(null);
-  const asking = useRef(false);
+  const asking = useRef<{ chatId: string | null } | null>(null);
 
   const selectChat = useCallback((id: string | null, replace = false) => {
     window.history[replace ? "replaceState" : "pushState"](null, "", id ? "/app?chat=" + encodeURIComponent(id) : "/app");
+    conversationEpoch.current++;
     setConversation(null);
     sourceLoad.current++;
     setSource(null);
@@ -166,23 +169,30 @@ export function Workspace({ user, provider }: { user: User; provider: "Google Ge
     };
   }, [sync, indexing, signedOut]);
 
-  useEffect(() => {
-    if (!chatId) return;
-    let cancelled = false;
-    void api<Conversation>("/chats/" + encodeURIComponent(chatId)).then((result) => {
-      if (cancelled || currentChat() !== chatId || result.corpusRevision < revision.current) return;
+  const loadChat = useCallback(async (id: string, finishSend = false) => {
+    const epoch = ++conversationEpoch.current;
+    const active = () => epoch === conversationEpoch.current && currentChat() === id;
+    try {
+      const result = await api<Conversation>("/chats/" + encodeURIComponent(id));
+      if (!active() || result.corpusRevision < revision.current) return;
       if (result.corpusRevision > revision.current) { invalidate(result.corpusRevision); return; }
       setConversation(result);
-    }, (error: unknown) => {
-      if (cancelled) return;
+      if (finishSend) setPending(null);
+    } catch (error) {
+      if (!active()) return;
       if (error instanceof ApiFailure && error.status === 401) signedOut();
       else if (error instanceof ApiFailure && (error.status === 404 || error.status === 422)) {
         selectChat(null, true);
         setNotice("This chat is unavailable.");
-      } else setError(message(error));
-    });
-    return () => { cancelled = true; };
-  }, [chatId, invalidate, selectChat, signedOut]);
+      } else throw error;
+    }
+  }, [invalidate, selectChat, signedOut]);
+
+  useEffect(() => {
+    if (chatId && asking.current?.chatId !== chatId) {
+      void loadChat(chatId).catch((error: unknown) => setError(message(error)));
+    }
+  }, [chatId, loadChat]);
 
   const visibleChat = conversation?.chat.id === chatId && conversation.corpusRevision === library.corpusRevision ? conversation : null;
   const allMessages = visibleChat?.messages ?? [];
@@ -208,14 +218,16 @@ export function Workspace({ user, provider }: { user: User; provider: "Google Ge
     (local ? setActionError : setError)(message(caught));
   }
 
-  async function send(prompt: string) {
+  async function send(prompt: string, fromComposer = false) {
     const text = prompt.trim();
     if (!text || asking.current || !selectedCount) return;
     setError("");
     setNotice("");
-    setPending(text);
-    asking.current = true;
+    if (fromComposer) setQuestion("");
     let id = chatId;
+    asking.current = { chatId: id };
+    setPending({ text, chatId: id });
+    let delivered = false;
     const askedRevision = revision.current;
     try {
       if (!id) {
@@ -225,23 +237,23 @@ export function Workspace({ user, provider }: { user: User; provider: "Google Ge
           throw new Error("Your library changed. Review the selected documents and try again.");
         }
         id = created.id;
+        asking.current.chatId = id;
+        setPending({ text, chatId: id });
         selectChat(id);
       }
       const answer = await api<Answer>("/chats/" + id + "/messages", "POST", {
         question: text, corpusRevision: askedRevision, ...(selection === null ? {} : { documentIds: selection }),
       });
+      delivered = true;
       if (answer.corpusRevision !== revision.current || currentChat() !== id) return;
-      const loaded = await api<Conversation>("/chats/" + id);
-      if (loaded.corpusRevision === revision.current && currentChat() === id) {
-        setConversation(loaded);
-        setQuestion((draft) => draft.trim() === text ? "" : draft);
-      }
-      await sync();
+      await loadChat(id, true);
+      void sync();
     } catch (caught) {
-      report(caught);
+      if (!delivered) setQuestion((draft) => draft || prompt);
+      report(delivered ? new Error("Your question was sent. Refresh the chat to load the answer.") : caught);
     } finally {
-      asking.current = false;
-      setPending("");
+      asking.current = null;
+      setPending(null);
     }
   }
 
@@ -354,6 +366,19 @@ export function Workspace({ user, provider }: { user: User; provider: "Google Ge
     await sync();
   }
 
+  async function refreshView() {
+    setRefreshing(true);
+    setError("");
+    libraryEpoch.current++;
+    try {
+      await syncFlight.current;
+      await sync();
+      const id = currentChat();
+      if (id && asking.current?.chatId !== id) await loadChat(id);
+    } catch (caught) { report(caught); }
+    finally { setRefreshing(false); }
+  }
+
   function addNote() {
     setNoteError("");
     setDeskOpen(false);
@@ -429,11 +454,11 @@ export function Workspace({ user, provider }: { user: User; provider: "Google Ge
   function research(prompt: string) {
     if (!selectedCount || asking.current) return;
     setDeskOpen(false);
-    setQuestion(prompt);
     void send(prompt);
   }
 
   const readyCount = library.documents.filter((doc) => doc.status === "ready").length;
+  const pendingText = pending?.chatId === chatId ? pending.text : "";
   const selectedCount = selection?.length ?? readyCount;
   const libraryProps = {
     documents: library.documents, chats, chatId, selection, onToggle: toggle, onAll: (enabled: boolean) => setSelection(enabled ? null : []),
@@ -473,13 +498,14 @@ export function Workspace({ user, provider }: { user: User; provider: "Google Ge
       <main className="conversation" id="main-content">
         <div className="conversation-top">
           <div><MessagesSquare aria-hidden="true" size={19} /><h1 title={visibleChat?.chat.title}>{visibleChat?.chat.title ?? "Chat"}</h1></div>
-          <div className="conversation-actions"><button type="button" className="icon-button" title="Refresh workspace" aria-label="Refresh workspace" onClick={() => void sync()}><RefreshCw size={17} /></button>
+          <div className="conversation-actions"><button type="button" className="icon-button" title="Refresh workspace" aria-label="Refresh workspace"
+            aria-busy={refreshing} disabled={refreshing} onClick={() => void refreshView()}><RefreshCw size={17} className={refreshing ? "animate-spin" : undefined} /></button>
             <button type="button" className="secondary compact" disabled={!!pending} onClick={() => libraryProps.onChat(null)}><Plus size={16} /> New chat</button></div>
         </div>
         <div className="conversation-body">
           {(notice || libraryError) && <div className="notice" role="status">{libraryError || notice}<button type="button" className="icon-button" onClick={() => setNotice("")} aria-label="Dismiss notification" disabled={!!libraryError}><X size={15} /></button></div>}
           <div className="transcript" aria-label="Messages" aria-live="polite">
-            {!allMessages.length && !pending && <div className="welcome">
+            {!allMessages.length && !pendingText && <div className="welcome">
               <span className="welcome-icon"><ScanText size={34} strokeWidth={1.6} /></span>
               <h2>Ask your documents</h2>
               <p>Find details in your files and check the original passages behind each answer.</p>
@@ -488,13 +514,13 @@ export function Workspace({ user, provider }: { user: User; provider: "Google Ge
             </div>}
             {allMessages.map((item) => <ChatMessage key={item.id} item={item} inspect={inspect}
               pinned={notes.some(({ messageId }) => messageId === item.id)} saving={pinning === item.id} onPin={(answer) => void togglePin(answer)} />)}
-            {pending && <><div className="question-bubble">{pending}</div><p className="thinking"><LoaderCircle size={18} className="animate-spin" /> Checking your documents…</p></>}
+            {pendingText && <><div className="question-bubble">{pendingText}</div><p className="thinking"><LoaderCircle size={18} className="animate-spin" /> Checking your documents…</p></>}
             <div ref={messagesEnd} />
           </div>
         </div>
         <div className="composer-area">
           {error && <p role="alert" className="error composer-error">{error}</p>}
-          <form className="composer" onSubmit={(event) => { event.preventDefault(); void send(question); }}>
+          <form className="composer" onSubmit={(event) => { event.preventDefault(); void send(question, true); }}>
             <textarea ref={composer} aria-label="Ask a question" rows={2} placeholder="Ask a question about your documents…" maxLength={2000} value={question}
               onChange={(event) => setQuestion(event.target.value)} onKeyDown={(event) => {
                 if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); event.currentTarget.form?.requestSubmit(); }
