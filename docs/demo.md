@@ -1,15 +1,18 @@
-# Submission demo
+# DocLens demo
 
-[Watch the 95-second walkthrough](demo.webm) or [view the workspace preview](workspace.png).
+[Watch the 84-second walkthrough](demo.webm) or [view the workspace preview](workspace.png).
 
-The walkthrough uses a real DocLens workspace, synthetic documents, and the deterministic AI fixture adapter. A label appears on the recording. The walkthrough shows signup, PDF table ingestion, exact citation inspection, private notes and saved answers, abstention, version replacement, document deletion, and the decision to enforce a corpus revision boundary before saving an answer.
+The captioned recording uses live Gemini requests and synthetic PDFs in an isolated local DocLens stack. It shows signup, table indexing, citation inspection, saving an answer to the research desk, and abstention on an unsupported question. It then replaces the rates sheet and verifies that the cited Atlas fee changes from 450 USD to 520 USD before deleting the document.
 
-The decision to defend is clearing previous chats and notes atomically with a corpus revision change. Combined with owner-scoped current-version retrieval and final publication checks, this keeps outdated evidence out of new answers even if an old worker or model request finishes afterward. The trade-off is conversation history.
+The design choice highlighted at the end is the corpus revision check. Retrieval starts from the signed-in owner’s ready and current sources. Publication checks that revision again so older jobs and answers cannot publish against replaced or deleted evidence.
 
-To reproduce, build the web workspace and configure the disposable PostgreSQL database and Playwright browser as shown in the [README](../README.md). Set `RECORD_BROWSER_TEST=1` and run the command below.
+## Re-record the walkthrough
+
+To record a live demo, start a local DocLens instance with its AI provider configured. The walkthrough creates a synthetic account in that instance. Set `DOCLENS_DEMO_ORIGIN` to the app’s local HTTP origin and enable recording.
 
 ```bash
-npm run test:e2e -- --grep 'Submission walkthrough'
+RECORD_BROWSER_TEST=1 DOCLENS_DEMO_ORIGIN=http://localhost:3000 \
+  npm run test:e2e -- --grep 'Submission walkthrough'
 ```
 
-Playwright writes the video under `test-results/`. The desktop acceptance suite also verifies that a separate browser account cannot open the owner’s chat, and that replacement and deletion clear an open second tab.
+For a deterministic recording, leave `DOCLENS_DEMO_ORIGIN` unset and follow the browser test setup in the [README](../README.md). Set `RECORD_BROWSER_TEST=1` and run the same Playwright test. Playwright writes the WebM under `test-results/` unless you specify a different output directory.

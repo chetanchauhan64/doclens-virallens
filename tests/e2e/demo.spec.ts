@@ -1,100 +1,124 @@
+import { randomUUID } from "node:crypto";
 import { expect, test, type Page } from "@playwright/test";
-import { policy, table } from "../fixtures/documents.js";
+import type { Answer } from "@doclens/shared";
+import { table } from "../fixtures/documents.js";
+
+const live = Boolean(process.env.DOCLENS_DEMO_ORIGIN);
+const videoSize = { width: 1440, height: 900 };
+const filename = "equipment-rates.pdf";
+const question = "What is the Atlas unit fee?";
 
 test.use({
-  viewport: { width: 1440, height: 900 },
-  video: process.env.RECORD_BROWSER_TEST === "1" ? { mode: "on", size: { width: 1440, height: 900 } } : "off",
+  viewport: videoSize,
+  video: process.env.RECORD_BROWSER_TEST === "1" ? { mode: "on", size: videoSize } : "off",
 });
 
 async function caption(page: Page, text: string, seconds = 3) {
-  await page.evaluate((value) => {
+  await page.evaluate(({ label, text }) => {
     let overlay = document.getElementById("demo-caption");
     if (!overlay) {
       overlay = document.createElement("div");
       overlay.id = "demo-caption";
       Object.assign(overlay.style, {
-        position: "fixed", left: "18px", bottom: "15px", zIndex: "2147483647",
-        background: "#132546", border: "1px solid #647dab", color: "white", padding: "11px 15px",
-        borderRadius: "10px", maxWidth: "510px", fontFamily: "system-ui, sans-serif", fontSize: "15px",
-        pointerEvents: "none", boxShadow: "0 5px 20px #0005",
+        position: "fixed", left: "20px", bottom: "18px", zIndex: "2147483647",
+        background: "#102a24", border: "1px solid #607d6d", color: "white", padding: "12px 16px",
+        borderRadius: "10px", maxWidth: "530px", fontFamily: "system-ui, sans-serif", fontSize: "15px",
+        lineHeight: "1.45", whiteSpace: "pre-line", pointerEvents: "none", boxShadow: "0 5px 20px #0005",
       });
       document.body.append(overlay);
     }
-    overlay.textContent = "DEMO · DETERMINISTIC AI FIXTURES\n" + value;
-    overlay.style.whiteSpace = "pre-line";
-  }, text);
-  // The pause is for video readability.
+    overlay.textContent = label + "\n" + text;
+  }, { label: live ? "LIVE AI · SYNTHETIC DOCUMENTS" : "DEMO · DETERMINISTIC AI FIXTURES", text });
+  // Allow time to read the captions in the recording.
   await page.waitForTimeout(seconds * 1000);
 }
 
-async function upload(page: Page, name: string, bytes: Buffer) {
-  await page.getByRole("button", { name: "Upload document", exact: true }).last().click();
-  const dialog = page.getByRole("dialog", { name: "Upload document" });
-  await dialog.getByLabel("Choose PDF or TXT").setInputFiles({ name, mimeType: "application/pdf", buffer: bytes });
-  await dialog.getByRole("button", { name: "Upload file", exact: true }).click();
-  await expect(page.getByRole("checkbox", { name: "Use " + name })).toBeChecked();
+async function upload(page: Page, fee: number, replace: boolean) {
+  if (replace) {
+    await page.getByRole("button", { name: "Actions for " + filename }).click();
+    await page.getByRole("button", { name: "Replace", exact: true }).click();
+  } else {
+    await page.getByRole("button", { name: "Upload document", exact: true }).last().click();
+  }
+  const dialog = page.getByRole("dialog", { name: replace ? "Replace document" : "Upload document" });
+  await dialog.getByLabel("Choose PDF or TXT").setInputFiles({ name: filename, mimeType: "application/pdf", buffer: table(fee) });
+  if (replace) await caption(page, "Replacing the rates sheet removes the old version and clears dependent chats and notes.", 4);
+  await dialog.getByRole("button", { name: replace ? "Replace file" : "Upload file", exact: true }).click();
+  await expect(dialog).toBeHidden();
+  await expect(page.getByText(replace ? /PDF · v2 ·/ : /PDF · v1 ·/)).toBeVisible();
+  await expect(page.getByRole("checkbox", { name: "Use " + filename })).toBeChecked({ timeout: live ? 40000 : 12000 });
 }
 
-async function ask(page: Page, question: string) {
-  await page.getByRole("textbox", { name: "Ask a question" }).fill(question);
-  await page.getByRole("button", { name: "Send question" }).click();
+async function ask(page: Page, text: string) {
+  await page.getByRole("textbox", { name: "Ask a question" }).fill(text);
+  const [response] = await Promise.all([
+    page.waitForResponse((res) => res.request().method() === "POST" &&
+      /^[/]api[/]v1[/]chats[/][^/]+[/]messages$/.test(new URL(res.url()).pathname), { timeout: 52000 }),
+    page.getByRole("button", { name: "Send question" }).click(),
+  ]);
+  expect(response.status()).toBe(200);
+  const answer = await response.json() as Answer;
+  const article = page.locator(".transcript article.answer").last();
+  return { answer, article };
 }
 
 test("Submission walkthrough", async ({ page }, testInfo) => {
   test.skip(process.env.RECORD_BROWSER_TEST !== "1", "Video capture is opt-in.");
-  test.setTimeout(110000);
+  test.setTimeout(live ? 220000 : 110000);
+
   await page.goto("/");
-  await caption(page, "DocLens lets you verify answers against private documents. This walkthrough uses the same app with deterministic fixture responses.");
+  await caption(page, "DocLens answers questions about your files and shows the passage behind each answer.", 4);
   await page.getByRole("link", { name: "Create account" }).click();
-  await page.getByLabel("Email").fill("video-fixture@example.test");
-  await page.getByLabel("Password").fill("disposable demo passphrase");
-  await caption(page, "Create a private workspace with an email address and password.", 2);
+  await caption(page, "Create an account to open a private document workspace.", 2);
+  await page.getByLabel("Email").fill("video-" + randomUUID().slice(0, 8) + "@example.test");
+  await page.getByLabel("Password").fill(randomUUID());
   await page.getByRole("button", { name: "Create account", exact: true }).click();
   await expect(page).toHaveURL(/\/app$/);
-  await upload(page, "equipment-rates.pdf", table());
-  await caption(page, "The worker extracts PDF text and table rows. A file becomes searchable after indexing completes.");
-  await ask(page, "What is the Atlas unit fee?");
-  await expect(page.getByText("The Atlas unit fee is 450 USD.", { exact: true })).toBeVisible();
-  await page.getByRole("button", { name: "Source 1, equipment-rates.pdf, Page 1" }).click();
-  await caption(page, "Open the citation to verify the value against the table header, the Atlas row, and the physical page number.", 5);
+
+  await caption(page, "Add a text-based PDF and wait for the worker to index it.");
+  await upload(page, 450, false);
+  await caption(page, "The rates sheet is ready. Ask a question about the selected source.", 2);
+  const first = await ask(page, question);
+  expect(first.answer.status).toBe("answered");
+  await expect(first.article.getByText(/\b450\b/)).toBeVisible();
+  const citation = first.answer.sources.find((source) =>
+    source.filename === filename && "page" in source && source.page === 1 && /Atlas unit[^\n]*450/.test(source.quote));
+  expect(citation).toBeDefined();
+  await first.article.getByRole("button", { name: "Source " + citation!.number + ", " + filename + ", Page 1" }).click();
+  const inspector = page.getByRole("complementary", { name: "Source inspector" });
+  await expect(inspector.getByText(/Atlas unit[^\n]*450/)).toBeVisible();
+  await caption(page, "The source inspector shows the exact Atlas row, the currency header, and the physical page number.", 5);
   await page.keyboard.press("Escape");
-  await page.getByRole("button", { name: "Save to notes" }).click();
+
+  await first.article.getByRole("button", { name: "Save to notes" }).click();
   const desk = page.getByRole("complementary", { name: "Research desk" });
   await expect(desk.getByRole("button", { name: /Saved answer/ })).toBeVisible();
-  await desk.getByRole("button", { name: "Add note" }).click();
-  const note = page.getByRole("dialog", { name: "Add note" });
-  await note.getByLabel("Title").fill("Rental follow-up");
-  await note.getByRole("textbox", { name: "Note", exact: true }).fill("Check whether the monthly quote includes delivery.");
-  await note.getByRole("button", { name: "Save note" }).click();
-  await expect(desk.getByRole("button", { name: /Rental follow-up/ })).toBeVisible();
+  await caption(page, "Save a cited answer to the research desk and return to its source later.", 4);
   await page.evaluate(() => document.getElementById("demo-caption")?.remove());
   await page.screenshot({ path: testInfo.outputPath("workspace.png"), animations: "disabled" });
-  await caption(page, "The research desk keeps private notes and links back to saved, cited answers.");
-  await ask(page, "What color is the moon?");
-  await expect(page.getByText("I couldn't find enough evidence in your selected documents to answer that reliably.")).toBeVisible();
-  await caption(page, "When the selected documents do not support the question, DocLens abstains.");
-  await upload(page, "agreement.pdf", policy(30));
-  await ask(page, "What is the notice period?");
-  await expect(page.getByText("The notice period is 30 days.", { exact: true })).toBeVisible();
-  await caption(page, "Version 1 of the synthetic agreement says 30 days.");
-  await page.getByRole("button", { name: "Actions for agreement.pdf" }).click();
-  await page.getByRole("button", { name: "Replace", exact: true }).click();
-  const dialog = page.getByRole("dialog", { name: "Replace document" });
-  await dialog.getByLabel("Choose PDF or TXT").setInputFiles({ name: "agreement.pdf", mimeType: "application/pdf", buffer: policy(45) });
-  await caption(page, "Accepting a replacement removes the old version and clears the workspace chats and notes.", 3);
-  await dialog.getByRole("button", { name: "Replace file", exact: true }).click();
-  await expect(dialog).toBeHidden();
-  await expect(page.getByText(/PDF · v2 ·/)).toBeVisible();
-  await expect(page.getByRole("checkbox", { name: "Use agreement.pdf" })).toBeChecked();
-  await ask(page, "What is the notice period?");
-  await expect(page.getByText("The notice period is 45 days.", { exact: true })).toBeVisible();
-  await caption(page, "Only version 2 is searchable. The new citation supports a 45-day notice period.");
-  const menu = page.getByRole("button", { name: "Actions for agreement.pdf" });
+
+  const missing = await ask(page, "Who is the manufacturer’s CEO?");
+  expect(missing.answer.status).toBe("insufficient_evidence");
+  await expect(missing.article.getByText(/couldn't find enough evidence/)).toBeVisible();
+  await caption(page, "When the sources lack evidence, DocLens abstains.", 4);
+
+  await upload(page, 520, true);
+  await expect(desk.getByRole("button", { name: /Saved answer/ })).toHaveCount(0);
+  const updated = await ask(page, question);
+  expect(updated.answer.status).toBe("answered");
+  await expect(updated.article.getByText(/\b520\b/)).toBeVisible();
+  expect(updated.answer.sources).toEqual(expect.arrayContaining([
+    expect.objectContaining({ filename, page: 1, version: 2, quote: expect.stringMatching(/Atlas unit[^\n]*520/) }),
+  ]));
+  await caption(page, "Ask the same question after indexing version 2. The answer now comes from the revised rates sheet.", 5);
+
+  const menu = page.getByRole("button", { name: "Actions for " + filename });
   if (await menu.getAttribute("aria-expanded") !== "true") await menu.click();
   await page.getByRole("button", { name: "Delete document", exact: true }).click();
-  await page.getByRole("dialog", { name: "Delete document?" }).getByRole("button", { name: "Delete document", exact: true }).click();
-  await expect(page.getByRole("checkbox", { name: "Use agreement.pdf" })).toHaveCount(0);
-  await caption(page, "Delete removes the original bytes, index, jobs, chat history, and notes from the live database.");
-  await caption(page, "The decision I would defend is the corpus revision boundary. Retrieval starts with the owner and current versions, and publication checks them again.", 6);
-  await caption(page, "Clearing chats costs conversation history. It keeps old evidence out of future answers, even when a worker or a model request finishes late.", 7);
+  const remove = page.getByRole("dialog", { name: "Delete document?" });
+  await caption(page, "Deletion removes the live file, its searchable index, and dependent chats and notes.", 4);
+  await remove.getByRole("button", { name: "Delete document", exact: true }).click();
+  await expect(page.getByRole("checkbox", { name: "Use " + filename })).toHaveCount(0);
+  await expect(page.locator(".transcript article.answer")).toHaveCount(0);
+  await caption(page, "The design choice I would defend is the corpus revision check. A late indexing job or answer cannot publish against replaced or deleted evidence.", 7);
 });

@@ -80,8 +80,8 @@ export function pdf(pages: Block[][], options: { password?: string; scanned?: bo
 export const policy = (days: number) => pdf([[{ text: "Vendor service agreement", size: 18, y: 745 }],
   [{ text: `The notice period is ${days} days.` }, { text: "Send notices to the contract administrator.", y: 701 }]]);
 
-export const table = () => pdf([[{ text: "Atlas equipment rates", size: 19, y: 759 },
-  ...[["Item", "Mass (kg)", "Fee (USD)"], ["Atlas unit", "18", "450"], ["Beacon unit", "9", "220"], ["Comet unit", "27", "780"]]
+export const table = (atlasFee = 450) => pdf([[{ text: "Atlas equipment rates", size: 19, y: 759 },
+  ...[["Item", "Mass (kg)", "Fee (USD)"], ["Atlas unit", "18", String(atlasFee)], ["Beacon unit", "9", "220"], ["Comet unit", "27", "780"]]
     .flatMap((row, i) => row.map((text, j) => ({ text, x: [55, 247, 430][j], y: 710 - 24 * i }))),
   { text: "Fees are per monthly rental.", y: 590 }]]);
 

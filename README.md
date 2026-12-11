@@ -135,4 +135,4 @@ node --env-file=.env --import tsx scripts/evaluate.ts --live
 | [Assignment brief](docs/assignment.pdf) and [PRD](PRD.md) | Take-home requirements, scope, and delivery status |
 | [Architecture and API](docs/architecture.md) | Service responsibilities, request boundaries, and route reference |
 | [AI usage](docs/ai-usage.md) and [engineering instructions](AGENTS.md) | Agent workflow, observed mistakes, fixes, and verification |
-| [Demo walkthrough](docs/demo.md) | A captioned fixture-mode recording and reproduction instructions |
+| [Demo walkthrough](docs/demo.md) | A captioned live Gemini recording and reproduction instructions |
