@@ -1,6 +1,9 @@
 .git
 .env*
-.aws
+**/.env*
+**/.aws
+**/.ssh
+**/.npmrc
 **/*.key
 **/*.pem
 **/*.p12

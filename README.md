@@ -134,6 +134,17 @@ node --env-file=.env --import tsx scripts/evaluate.ts --live
 
 [Full results and limitations](docs/evaluation.md)
 
+## Container images
+
+After the quality checks pass on a push to `main`, GitHub Actions builds the existing Dockerfile targets and publishes them to GitHub Container Registry. The packages are linked to this repository.
+
+| Image | Included services |
+| --- | --- |
+| `ghcr.io/chetanchauhan64/doclens-virallens-web` | Next.js web app |
+| `ghcr.io/chetanchauhan64/doclens-virallens-services` | Express API, ingestion worker, and database migrations |
+
+Each image has a `latest` tag and a tag for the full commit SHA. The services image defaults to the API command. The local Compose file shows the command overrides for the worker and migration job. Supply database and AI provider settings at runtime.
+
 ## Local operations
 
 - **Restart and health.** Use `docker compose ps` to inspect service status. The running stack exposes readiness at [http://localhost:3000/api/health/ready](http://localhost:3000/api/health/ready). Reapply `docker compose up --build -d` after changing `.env` so Compose picks up the new settings. If you change `WEB_PORT`, make `APP_ORIGIN` match the browser origin exactly.
