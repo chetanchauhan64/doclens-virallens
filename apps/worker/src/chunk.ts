@@ -1,7 +1,11 @@
-import { getEncoding } from "js-tiktoken";
+import { Tiktoken } from "js-tiktoken/lite";
+import cl100kBase from "js-tiktoken/ranks/cl100k_base";
 
-const encoding = getEncoding("cl100k_base");
-export const countTokens = (text: string) => encoding.encode(text, [], []).length;
+let encoding: Tiktoken | undefined;
+export function countTokens(text: string) {
+  encoding ??= new Tiktoken(cl100kBase);
+  return encoding.encode(text, [], []).length;
+}
 export const normalize = (text: string) => text.replace(/[^\S\n]+/gu, " ").replace(/ *\n */g, "\n").trim();
 
 export type TextSection = { rows: string[]; page?: number; start?: number; header?: string };

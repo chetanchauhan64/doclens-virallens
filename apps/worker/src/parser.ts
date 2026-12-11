@@ -2,6 +2,8 @@ import { Worker } from "node:worker_threads";
 import type { Config } from "@doclens/core/config";
 import { ParseError, type Parsed } from "./chunk.js";
 
+const parserTimeoutMs = 60_000;
+
 export async function extract(bytes: Buffer, mime: string, settings: Config, signal?: AbortSignal) {
   signal?.throwIfAborted();
   const input = Uint8Array.from(bytes);
@@ -9,12 +11,14 @@ export async function extract(bytes: Buffer, mime: string, settings: Config, sig
     workerData: { bytes: input, mime, maxPages: settings.MAX_PDF_PAGES, maxTokens: settings.MAX_EXTRACTED_TOKENS },
     transferList: [input.buffer],
     resourceLimits: { maxOldGenerationSizeMb: 384, maxYoungGenerationSizeMb: 24, stackSizeMb: 4 },
-    execArgv: ["--import", "tsx"],
+    // The parser imports only erasable TypeScript and JavaScript dependencies.
+    // Node 24 can start it without a transpiler in each document thread.
+    execArgv: [],
     env: {},
   });
   try {
     return await new Promise<Parsed>((resolve, reject) => {
-      const timer = setTimeout(() => reject(new ParseError("PARSER_TIMEOUT")), 25000);
+      const timer = setTimeout(() => reject(new ParseError("PARSER_TIMEOUT")), parserTimeoutMs);
       const abort = () => reject(signal?.reason);
       signal?.addEventListener("abort", abort, { once: true });
       const clean = () => {
