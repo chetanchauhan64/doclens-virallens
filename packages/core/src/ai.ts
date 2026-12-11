@@ -15,19 +15,23 @@ const failureMessage: Record<ProviderFailure, string> = {
 };
 
 export class ProviderError extends Error {
-  constructor(public retryable: boolean, public code: ProviderFailure = "AI_UNAVAILABLE", public retryAfterMs?: number) {
+  constructor(public retryable: boolean, public code: ProviderFailure = "AI_UNAVAILABLE", public retryAfterMs?: number,
+    public httpStatus?: number) {
     super(failureMessage[code]);
   }
 }
 
-export async function retryProvider<T>(request: (retry: boolean) => Promise<T>, signal: AbortSignal): Promise<T> {
+export async function retryProvider<T>(request: (retry: boolean) => Promise<T>, signal: AbortSignal,
+  { maxRetryAfterMs = 5000, throttleDelayMs = 1000 } = {}): Promise<T> {
   signal.throwIfAborted();
   try {
     return await request(false);
   } catch (error) {
     signal.throwIfAborted();
-    if (!(error instanceof ProviderError) || !error.retryable || (error.retryAfterMs ?? 0) > 5000) throw error;
-    await delay(Math.max(1000, error.retryAfterMs ?? 0) + Math.floor(Math.random() * 250), undefined, { signal });
+    if (!(error instanceof ProviderError) || !error.retryable) throw error;
+    const wait = error.retryAfterMs ?? (error.httpStatus === 429 ? throttleDelayMs : 1000);
+    if (wait > maxRetryAfterMs) throw error;
+    await delay(Math.max(1000, wait) + Math.floor(Math.random() * 250), undefined, { signal });
     signal.throwIfAborted();
     return request(true);
   }
@@ -74,12 +78,14 @@ function retryAfter(headers?: Headers) {
   return Number.isNaN(milliseconds) ? undefined : Math.max(0, milliseconds);
 }
 
-export function providerFailure(status?: number, code?: string | null, type?: string | null, headers?: Headers) {
+export function providerFailure(status?: number, code?: string | null, type?: string | null, headers?: Headers, retryDelayMs?: number) {
   if (status === 429 && (quotaCodes.has(code ?? "") || quotaCodes.has(type ?? ""))) {
-    return new ProviderError(false, "AI_QUOTA");
+    return new ProviderError(false, "AI_QUOTA", undefined, status);
   }
-  if (status === 401 || status === 403 || status === 404) return new ProviderError(false, "AI_ACCESS");
-  return new ProviderError(!status || [408, 409, 429].includes(status) || status >= 500, "AI_UNAVAILABLE", retryAfter(headers));
+  if (status === 401 || status === 403 || status === 404) return new ProviderError(false, "AI_ACCESS", undefined, status);
+  const headerDelay = retryAfter(headers);
+  const wait = retryDelayMs === undefined ? headerDelay : Math.max(retryDelayMs, headerDelay ?? 0);
+  return new ProviderError(!status || [408, 409, 429].includes(status) || status >= 500, "AI_UNAVAILABLE", wait, status);
 }
 
 function safeFailure(error: unknown) {
@@ -149,7 +155,11 @@ const geminiGeneration = z.object({
   }).optional(),
 });
 const geminiError = z.object({ error: z.object({
-  details: z.array(z.object({ reason: z.string().optional(), violations: z.array(z.object({ quotaValue: z.union([z.number(), z.string()]).optional() })).optional() })).optional(),
+  details: z.array(z.object({
+    "@type": z.string().optional(), reason: z.string().optional(), retryDelay: z.string().optional(),
+    violations: z.array(z.object({ quotaValue: z.union([z.number(), z.string()]).optional(),
+      quotaId: z.string().optional(), quotaMetric: z.string().optional() })).optional(),
+  })).optional(),
 }).optional() });
 
 function geminiAi(settings: Config): Ai {
@@ -180,10 +190,14 @@ function geminiAi(settings: Config): Ai {
     }
     if (!response.ok) {
       const error = geminiError.safeParse(data);
-      const details = error.success ? error.data.error?.details : undefined;
-      const quota = response.status === 429 && details?.some((detail) => detail.reason === "QUOTA_EXCEEDED" ||
-        detail.violations?.some(({ quotaValue }) => quotaValue === 0 || quotaValue === "0"));
-      throw providerFailure(response.status, quota ? "insufficient_quota" : undefined, undefined, response.headers);
+      const details = (error.success ? error.data.error?.details : undefined) ?? [];
+      const duration = details.find((detail) => detail["@type"] === "type.googleapis.com/google.rpc.RetryInfo")?.retryDelay;
+      const wait = duration && /^\d{1,8}(?:\.\d{1,9})?s$/.test(duration) ? Math.ceil(Number(duration.slice(0, -1)) * 1000) : undefined;
+      const violations = details.flatMap((detail) => detail.violations ?? []);
+      const quota = response.status === 429 && (violations.some(({ quotaValue, quotaId, quotaMetric }) =>
+        quotaValue === 0 || quotaValue === "0" || /per_?day/i.test((quotaId ?? "") + " " + (quotaMetric ?? ""))) ||
+        (!violations.length && wait === undefined && !response.headers.has("Retry-After") && details.some((detail) => detail.reason === "QUOTA_EXCEEDED")));
+      throw providerFailure(response.status, quota ? "insufficient_quota" : undefined, undefined, response.headers, wait);
     }
     return data;
   }

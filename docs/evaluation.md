@@ -80,3 +80,9 @@ The submitted 84-second demo was recorded before the timeout change. The update 
 A hosted chat request completed query embedding and returned `AI_UNAVAILABLE` after 52.7 seconds. With a fallback configured, the primary chat attempt now has a 15-second deadline and the retry has a 20-second deadline. The answer retains its 65-second overall deadline and independent citation verification.
 
 The regression ran against a disposable pgvector database using a synthetic PDF. The test forced both primary generation calls to return HTTP 503. Live `gemini-3.5-flash-lite` generated and verified the summary in 13.2 seconds from the chat request. The API returned HTTP 200 and the source endpoint confirmed the exact quote on physical page 1. Type checking, lint, 15 unit tests and 15 integration tests passed.
+
+## Embedding recovery and sign-in
+
+A disposable API and pgvector run indexed a synthetic 36-page PDF. The first Gemini batch of 32 succeeded, an injected rate limit interrupted the second batch, and the four remaining vectors succeeded on retry with the same model. The PDF reached `ready`. The API integration tests also verified that each physical page was indexed once.
+
+Before the sign-in change, two successful hosted login handlers took 1.08 and 1.42 seconds. The sign-in page now starts readiness checks as it loads, and session rotation uses one database statement after password verification. The browser regression delayed readiness and confirmed that credentials were submitted exactly once after the backend was ready. The free Render service can still require a wake-up after inactivity.

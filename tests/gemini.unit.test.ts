@@ -71,6 +71,23 @@ it("preserves provider retry guidance and cancellation during response body read
   await expect(ai.embed(["Synthetic question"], controller.signal, "query")).rejects.toBe(cancelled);
 });
 
+it("respects Gemini RetryInfo for a temporary embedding throttle and recognizes daily quota exhaustion", async () => {
+  const limited = (quotaId: string) => Response.json({ error: { details: [
+    { reason: "QUOTA_EXCEEDED" },
+    { violations: [{ quotaId, quotaValue: "100" }] },
+    { "@type": "type.googleapis.com/google.rpc.RetryInfo", retryDelay: "23.5s" },
+  ] } }, { status: 429 });
+  const fetchMock = vi.fn()
+    .mockResolvedValueOnce(limited("EmbedRequestsPerMinutePerProject"))
+    .mockResolvedValueOnce(limited("EmbedRequestsPerDayPerProject"));
+  vi.stubGlobal("fetch", fetchMock);
+  const ai = createAi(settings);
+  await expect(ai.embed(["Synthetic text"])).rejects.toMatchObject({
+    code: "AI_UNAVAILABLE", retryable: true, retryAfterMs: 23_500, httpStatus: 429,
+  });
+  await expect(ai.embed(["Synthetic text"])).rejects.toMatchObject({ code: "AI_QUOTA", retryable: false });
+});
+
 it("uses the configured fallback for one transient chat failure with the same structured request", async () => {
   const fallback = configSchema.parse({ DATABASE_URL: db, GEMINI_API_KEY: "synthetic-gemini-key", TELEMETRY_ENABLED: "false",
     GEMINI_FALLBACK_CHAT_MODEL: "gemini-3.5-flash-lite" });

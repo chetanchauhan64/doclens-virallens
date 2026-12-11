@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { setTimeout as delay } from "node:timers/promises";
 import type { PoolClient } from "pg";
-import { ProviderError, sqlVector, type Ai } from "@doclens/core/ai";
+import { ProviderError, retryProvider, sqlVector, type Ai } from "@doclens/core/ai";
 import { transaction, invalidateCorpus, ownerRevision, type Database } from "@doclens/core/db";
 import type { Config } from "@doclens/core/config";
 import { ParseError, type Parsed } from "./chunk.js";
@@ -12,6 +12,7 @@ const due = `((state='queued' AND available_at <= clock_timestamp()) OR (state='
 const current = `owner_id=$1 AND id=$2 AND document_id=$3 AND version=$4 AND lease_token=$5
   AND state='processing' AND lease_until > clock_timestamp()`;
 const parameters = (job: Job) => [job.owner_id, job.id, job.document_id, job.version, job.lease_token] as const;
+const embeddingRetry = { maxRetryAfterMs: 90_000, throttleDelayMs: 60_000 };
 
 export async function claim(db: Database, embeddingModel?: string): Promise<Job | null> {
   return transaction(db, async (client) => {
@@ -57,13 +58,14 @@ async function heartbeat(db: Database, job: Job) {
   });
 }
 
-async function fail(db: Database, job: Job, code: string, retry: boolean) {
+async function fail(db: Database, job: Job, code: string, retry: boolean, providerDelayMs = 0) {
   await transaction(db, async (client) => {
     await ownerRevision(client, job.owner_id);
-    const state = retry && job.attempts < 3 ? "queued" : "failed";
+    const state = retry && job.attempts < 3 && providerDelayMs <= 15 * 60_000 ? "queued" : "failed";
+    const wait = Math.max(1500 * 2 ** job.attempts, providerDelayMs) + Math.floor(Math.random() * 1000);
     const result = await client.query(`UPDATE ingestion_jobs SET state=$6, last_error_code=$7,
       lease_token=NULL, lease_until=NULL, available_at=clock_timestamp()+$8*interval '1 millisecond' WHERE ${current}`,
-    [...parameters(job), state, code, 1500 * 2 ** job.attempts + Math.floor(Math.random() * 1000)]);
+    [...parameters(job), state, code, wait]);
     if (result.rowCount) await setDocumentState(client, job, state, state === "failed" ? code : null);
   });
 }
@@ -92,7 +94,8 @@ async function publish(db: Database, job: Job, parsed: Parsed, vectors: ReturnTy
 
 export async function processJob(db: Database, config: Config, ai: Ai, job: Job, stop?: AbortSignal) {
   const lease = new AbortController();
-  const signal = stop ? AbortSignal.any([stop, lease.signal]) : lease.signal;
+  const deadline = AbortSignal.timeout(8 * 60_000);
+  const signal = AbortSignal.any(stop ? [stop, lease.signal, deadline] : [lease.signal, deadline]);
   let pendingHeartbeat = false;
   const timer = setInterval(() => {
     if (pendingHeartbeat || signal.aborted) return;
@@ -114,17 +117,26 @@ export async function processJob(db: Database, config: Config, ai: Ai, job: Job,
       signal.throwIfAborted();
       if (!await heartbeat(db, job)) return false;
       const batch = parsed.chunks.slice(offset, offset + 32);
-      const embeddings = await ai.embed(batch.map((chunk) => chunk.text), signal);
+      const text = batch.map((chunk) => chunk.text);
+      const embeddings = await retryProvider(() => ai.embed(text, signal), signal, embeddingRetry);
       if (embeddings.length !== batch.length) throw new ProviderError(false);
       vectors.push(...embeddings.map(sqlVector));
     }
     signal.throwIfAborted();
     return await publish(db, job, parsed, vectors);
   } catch (error) {
-    if (signal.aborted) return false;
+    if (lease.signal.aborted || stop?.aborted) return false;
+    if (deadline.aborted) {
+      await fail(db, job, "EMBEDDING_UNAVAILABLE", true);
+      return false;
+    }
     const code = error instanceof ParseError ? error.message :
       error instanceof ProviderError ? error.code === "AI_UNAVAILABLE" ? "EMBEDDING_UNAVAILABLE" : error.code : "INDEXING_FAILED";
-    await fail(db, job, code, error instanceof ProviderError && error.retryable);
+    const failure = error instanceof ProviderError ? error : undefined;
+    const wait = failure?.retryAfterMs ?? (failure?.httpStatus === 429 ? embeddingRetry.throttleDelayMs : 0);
+    if (failure && config.TELEMETRY_ENABLED) console.warn(JSON.stringify({ event: "embedding_failed", code, attempt: job.attempts,
+      httpStatus: failure.httpStatus, retryAfterMs: wait }));
+    await fail(db, job, code, failure?.retryable ?? false, wait);
     return false;
   } finally {
     clearInterval(timer);

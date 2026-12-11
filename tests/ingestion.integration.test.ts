@@ -5,7 +5,7 @@ import { claim, processJob } from "../apps/worker/src/jobs.js";
 import { ProviderError } from "@doclens/core/ai";
 import { freshTestDatabase } from "./test-db.js";
 import { testAi } from "./fixtures/fake-ai.js";
-import { policy } from "./fixtures/documents.js";
+import { pdf, policy } from "./fixtures/documents.js";
 
 const origin = "http://localhost:3000";
 let env: Awaited<ReturnType<typeof freshTestDatabase>>;
@@ -81,4 +81,25 @@ it("I04 and I05: enforces upload limits and recovers a crashed lease with bounde
   expect(await processJob(env.db, env.settings, testAi(), manual)).toBe(true);
   const chunks = await env.db.query("SELECT count(*)::int AS count FROM chunks WHERE owner_id=$1 AND document_id=$2", [a.id,id]);
   expect(chunks.rows[0].count).toBe(1);
+});
+
+it("retries a throttled batch in place and publishes every PDF page once", async () => {
+  const owner = await account("batch-retry");
+  const bytes = pdf(Array.from({ length: 36 }, (_, index) => [{ text: `Synthetic exercise ${index + 1}.` }]));
+  const uploadResponse = await upload(owner.cookie, bytes, "exercises.pdf", "application/pdf").expect(202);
+  const id = uploadResponse.body.document.id as string;
+  const job = await claim(env.db);
+  if (!job) throw new Error("No job claimed for the multi-batch PDF");
+  const ai = testAi();
+  const batches: string[][] = [];
+  expect(await processJob(env.db, env.settings, { ...ai, async embed(texts, signal, purpose) {
+    batches.push(texts);
+    if (batches.length === 2) throw new ProviderError(true, "AI_UNAVAILABLE", 10, 429);
+    return ai.embed(texts, signal, purpose);
+  } }, job)).toBe(true);
+
+  expect(batches.map((batch) => batch.length)).toEqual([32, 4, 4]);
+  expect(batches[2]).toEqual(batches[1]);
+  const { rows } = await env.db.query("SELECT page_number FROM chunks WHERE owner_id=$1 AND document_id=$2 ORDER BY ordinal", [owner.id,id]);
+  expect(rows.map(({ page_number }) => page_number)).toEqual(Array.from({ length: 36 }, (_, index) => index + 1));
 });
