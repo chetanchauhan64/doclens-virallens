@@ -1,14 +1,41 @@
+# Local environment and credentials
+.env
+.env.*
+!.env.example
+/.aws/
+*.key
+*.pem
+*.p12
+*.pfx
+
+# Dependencies and build output
 node_modules/
 .next/
 out/
 dist/
+build/
 *.tsbuildinfo
-.env
-.env.*
-!.env.example
+.eslintcache
+
+# Test output and browser artifacts
 coverage/
 playwright-report/
+blob-report/
 test-results/
+playwright/.cache/
+
+# Generated deliverables and local database backups
 .generated/
-.DS_Store
+/*.bundle
+/backups/
+/db/dumps/
+/uploads/
+/postgres-data/
+*.dump
+*.sql.gz
+
+# Logs and operating system metadata
 *.log
+npm-debug.log*
+.DS_Store
+Thumbs.db
