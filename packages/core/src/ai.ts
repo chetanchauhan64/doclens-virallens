@@ -20,16 +20,16 @@ export class ProviderError extends Error {
   }
 }
 
-export async function retryProvider<T>(request: () => Promise<T>, signal: AbortSignal): Promise<T> {
+export async function retryProvider<T>(request: (retry: boolean) => Promise<T>, signal: AbortSignal): Promise<T> {
   signal.throwIfAborted();
   try {
-    return await request();
+    return await request(false);
   } catch (error) {
     signal.throwIfAborted();
     if (!(error instanceof ProviderError) || !error.retryable || (error.retryAfterMs ?? 0) > 5000) throw error;
     await delay(Math.max(1000, error.retryAfterMs ?? 0) + Math.floor(Math.random() * 250), undefined, { signal });
     signal.throwIfAborted();
-    return request();
+    return request(true);
   }
 }
 
@@ -40,6 +40,7 @@ export type StructuredRequest = {
   schema: Record<string, unknown>;
   maxTokens: number;
   signal?: AbortSignal;
+  retry?: boolean;
 };
 
 export type EmbeddingPurpose = "document" | "query";
@@ -156,8 +157,9 @@ function geminiAi(settings: Config): Ai {
   if (!key) throw new Error("GEMINI_API_KEY is required when AI_PROVIDER=gemini.");
   const apiKey = key;
 
-  async function call(model: string, method: "batchEmbedContents" | "generateContent", body: unknown, signal?: AbortSignal) {
-    const timeout = AbortSignal.timeout(30000);
+  async function call(model: string, method: "batchEmbedContents" | "generateContent", body: unknown,
+    signal?: AbortSignal, timeoutMs = 30_000) {
+    const timeout = AbortSignal.timeout(timeoutMs);
     const attempt = signal ? AbortSignal.any([signal, timeout]) : timeout;
     let response: Response;
     let data: unknown;
@@ -208,15 +210,19 @@ function geminiAi(settings: Config): Ai {
     },
     async structured(request) {
       const start = performance.now();
-      const result = geminiGeneration.safeParse(await call(settings.CHAT_MODEL, "generateContent", {
+      const fallback = settings.GEMINI_FALLBACK_CHAT_MODEL;
+      const model = request.retry && fallback ? fallback : settings.CHAT_MODEL;
+      // Reserve time for the retry and the independent citation verifier.
+      const timeoutMs = fallback ? (request.retry ? 20_000 : 15_000) : 30_000;
+      const result = geminiGeneration.safeParse(await call(model, "generateContent", {
         systemInstruction: { parts: [{ text: request.system }] },
         contents: [{ role: "user", parts: [{ text: JSON.stringify(request.input) }] }],
         generationConfig: {
           responseMimeType: "application/json", responseJsonSchema: request.schema, maxOutputTokens: request.maxTokens,
-          ...(settings.CHAT_MODEL === "gemini-3.1-flash-lite" ? { thinkingConfig: { thinkingLevel: "MINIMAL" } } :
-            settings.CHAT_MODEL === "gemini-2.5-flash-lite" ? { thinkingConfig: { thinkingBudget: 0 } } : {}),
+          ...(model === "gemini-3.1-flash-lite" ? { thinkingConfig: { thinkingLevel: "MINIMAL" } } :
+            model === "gemini-2.5-flash-lite" ? { thinkingConfig: { thinkingBudget: 0 } } : {}),
         },
-      }, request.signal));
+      }, request.signal, timeoutMs));
       if (!result.success) return null;
       const { candidates, usageMetadata: usage } = result.data;
       if (usage) recordUsage(request.name === "verify_evidence" ? "verification" : "generation",

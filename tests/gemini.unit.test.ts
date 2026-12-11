@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from "vitest";
-import { createAi } from "@doclens/core/ai";
+import { createAi, retryProvider } from "@doclens/core/ai";
 import { configSchema } from "@doclens/core/config";
 
 const db = "postgresql://localhost/doclens_test";
@@ -69,4 +69,35 @@ it("preserves provider retry guidance and cancellation during response body read
     code: "AI_UNAVAILABLE", retryable: true, retryAfterMs: 3000,
   });
   await expect(ai.embed(["Synthetic question"], controller.signal, "query")).rejects.toBe(cancelled);
+});
+
+it("uses the configured fallback for one transient chat failure with the same structured request", async () => {
+  const fallback = configSchema.parse({ DATABASE_URL: db, GEMINI_API_KEY: "synthetic-gemini-key", TELEMETRY_ENABLED: "false",
+    GEMINI_FALLBACK_CHAT_MODEL: "gemini-3.5-flash-lite" });
+  const fetchMock = vi.fn()
+    .mockResolvedValueOnce(Response.json({}, { status: 503 }))
+    .mockResolvedValueOnce(Response.json({ candidates: [{ finishReason: "STOP", content: { parts: [{ text: '{"supported":true}' }] } }] }));
+  vi.stubGlobal("fetch", fetchMock);
+  const ai = createAi(fallback);
+  const signal = new AbortController().signal;
+  const schema = { type: "object", properties: { supported: { type: "boolean" } } };
+  const input = { evidence: "Synthetic evidence." };
+
+  const verify = () => retryProvider((retry) => ai.structured({
+    name: "verify_evidence", system: "Verify synthetic evidence", input, schema, maxTokens: 120, signal, retry,
+  }), signal);
+  await expect(verify()).resolves.toEqual({ supported: true });
+  expect(fetchMock.mock.calls.map(([url]) => new URL(url).pathname)).toEqual([
+    "/v1beta/models/gemini-3.1-flash-lite:generateContent",
+    "/v1beta/models/gemini-3.5-flash-lite:generateContent",
+  ]);
+  for (const [, init] of fetchMock.mock.calls) {
+    expect(JSON.parse(init.body)).toMatchObject({
+      contents: [{ parts: [{ text: JSON.stringify(input) }] }], generationConfig: { responseJsonSchema: schema },
+    });
+  }
+
+  fetchMock.mockClear().mockResolvedValueOnce(Response.json({}, { status: 403 }));
+  await expect(verify()).rejects.toMatchObject({ code: "AI_ACCESS" });
+  expect(fetchMock).toHaveBeenCalledTimes(1);
 });

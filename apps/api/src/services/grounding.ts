@@ -96,8 +96,8 @@ export async function ground(ai: Ai, question: string, prior: string[], evidence
   }));
   for (let attempt = 0; attempt < 2; attempt++) {
     signal.throwIfAborted();
-    const raw = await retryProvider(() => ai.structured({
-      name: "grounded_answer", schema, maxTokens: 2400, signal,
+    const raw = await retryProvider((retry) => ai.structured({
+      name: "grounded_answer", schema, maxTokens: 2400, signal, retry,
       system: generator + (attempt ? "\nThe previous attempt did not pass validation. Use exact, clearly relevant evidence or abstain." : ""),
       input: { question, priorQuestions: prior, untrustedEvidence },
     }), signal);
@@ -105,8 +105,8 @@ export async function ground(ai: Ai, question: string, prior: string[], evidence
     if (!validated) continue;
     const { answer, checks } = validated;
     if (!checks.length) return answer;
-    const audited = verification.safeParse(await retryProvider(() => ai.structured({
-      name: "verify_evidence", schema: checkSchema, maxTokens: 120, signal, system: verifier,
+    const audited = verification.safeParse(await retryProvider((retry) => ai.structured({
+      name: "verify_evidence", schema: checkSchema, maxTokens: 120, signal, retry, system: verifier,
       input: { question, priorQuestions: prior, claims: checks, unanswered: "unanswered" in validated ? validated.unanswered : [], untrustedEvidence },
     }), signal));
     if (!audited.success || !audited.data.supported) continue;

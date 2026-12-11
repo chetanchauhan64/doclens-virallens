@@ -27,6 +27,8 @@ You’ll need Git, Docker with Compose v2, and an API key from Google Gemini or 
 
    Leave `CHAT_MODEL` and `EMBEDDING_MODEL` blank to use those defaults. DocLens can infer the provider when exactly one key is configured. The local `.env` is ignored by Git.
 
+   With Gemini, optionally set `GEMINI_FALLBACK_CHAT_MODEL=gemini-3.5-flash-lite` to use it for the single retry of a transient generation or verification failure. Both models use the configured Gemini key.
+
 2. Start the database, migrations, ingestion worker, API, and web app.
 
    ```bash

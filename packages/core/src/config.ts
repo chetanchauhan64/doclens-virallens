@@ -16,6 +16,7 @@ export const configSchema = z.object({
   MAX_EXTRACTED_TOKENS: size(50000, 50000),
   AI_PROVIDER: z.preprocess((input) => input === "" ? undefined : input, providers.optional()),
   CHAT_MODEL: optionalModel,
+  GEMINI_FALLBACK_CHAT_MODEL: optionalModel,
   EMBEDDING_MODEL: optionalModel,
   EMBEDDING_DIMENSIONS: z.coerce.number().pipe(z.literal(1536)).default(1536),
   TRUST_WEB_CLIENT_IP: z.enum(["true", "false"]).default("false").transform((value) => value === "true"),
@@ -46,6 +47,10 @@ export const configSchema = z.object({
     }
   } else if (value.CHAT_MODEL.startsWith("gemini-") || value.EMBEDDING_MODEL.startsWith("gemini-")) {
     ctx.addIssue({ code: "custom", path: ["AI_PROVIDER"], message: "Set AI_PROVIDER=gemini for Gemini models." });
+  }
+  const fallback = value.GEMINI_FALLBACK_CHAT_MODEL;
+  if (fallback && (value.AI_PROVIDER !== "gemini" || !fallback.startsWith("gemini-") || fallback === value.CHAT_MODEL)) {
+    ctx.addIssue({ code: "custom", path: ["GEMINI_FALLBACK_CHAT_MODEL"], message: "Choose a different Gemini chat model for fallback." });
   }
 });
 

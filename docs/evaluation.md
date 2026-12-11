@@ -74,3 +74,9 @@ The sanitized checkout passed lint, type checking, its production build, 14 unit
 | Replacement and deletion | HTTP 200 in 43.3 seconds with the 520 USD claim and a version 2, page 1 citation. Deletion returned HTTP 404 on subsequent reads of the stored file and dependent chat. |
 
 The submitted 84-second demo was recorded before the timeout change. The update changes retry behavior during slow provider calls, and the recorded product flow still applies. A local review covered the workspace image and 120 sampled frames from all three historical demo recordings. [Demo walkthrough](demo.md)
+
+## Gemini fallback verification
+
+A hosted chat request completed query embedding and returned `AI_UNAVAILABLE` after 52.7 seconds. With a fallback configured, the primary chat attempt now has a 15-second deadline and the retry has a 20-second deadline. The answer retains its 65-second overall deadline and independent citation verification.
+
+The regression ran against a disposable pgvector database using a synthetic PDF. The test forced both primary generation calls to return HTTP 503. Live `gemini-3.5-flash-lite` generated and verified the summary in 13.2 seconds from the chat request. The API returned HTTP 200 and the source endpoint confirmed the exact quote on physical page 1. Type checking, lint, 15 unit tests and 15 integration tests passed.
