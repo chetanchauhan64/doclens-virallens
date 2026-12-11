@@ -6,6 +6,7 @@ it("separates OpenAI quota failures from retryable rate limits and model access 
   expect(providerFailure(429, "project_spend_limit_exceeded")).toMatchObject({ code: "AI_QUOTA", retryable: false });
   expect(providerFailure(429, undefined, "insufficient_quota")).toMatchObject({ code: "AI_QUOTA", retryable: false });
   expect(providerFailure(429, "rate_limit_exceeded")).toMatchObject({ code: "AI_UNAVAILABLE", retryable: true });
+  expect(providerFailure(429, undefined, undefined, new Headers({ "Retry-After": "0" })).retryAfterMs).toBeUndefined();
   expect(providerFailure(403)).toMatchObject({ code: "AI_ACCESS", retryable: false });
 });
 

@@ -85,7 +85,8 @@ export function providerFailure(status?: number, code?: string | null, type?: st
   if (status === 401 || status === 403 || status === 404) return new ProviderError(false, "AI_ACCESS", undefined, status);
   const headerDelay = retryAfter(headers);
   const wait = retryDelayMs === undefined ? headerDelay : Math.max(retryDelayMs, headerDelay ?? 0);
-  return new ProviderError(!status || [408, 409, 429].includes(status) || status >= 500, "AI_UNAVAILABLE", wait, status);
+  return new ProviderError(!status || [408, 409, 429].includes(status) || status >= 500,
+    "AI_UNAVAILABLE", status === 429 && wait === 0 ? undefined : wait, status);
 }
 
 function safeFailure(error: unknown) {

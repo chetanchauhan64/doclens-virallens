@@ -16,18 +16,21 @@ export class ParseError extends Error {}
 const target = 650;
 const overlap = 96;
 
-function splitRow(text: string): string[] {
-  if (countTokens(text) <= target) return [text];
+function splitRow(text: string): { text: string; tokens: number }[] {
+  const tokens = countTokens(text);
+  if (tokens <= target) return [{ text, tokens }];
   const characters = Array.from(text);
-  const pieces: string[] = [];
+  const pieces: { text: string; tokens: number }[] = [];
   for (let index = 0; index < characters.length;) {
     let end = Math.min(index + target, characters.length);
     let part = characters.slice(index, end).join("");
-    while (countTokens(part) > target) {
+    let tokens = countTokens(part);
+    while (tokens > target) {
       end = index + Math.floor((end - index) / 2);
       part = characters.slice(index, end).join("");
+      tokens = countTokens(part);
     }
-    pieces.push(part);
+    pieces.push({ text: part, tokens });
     index = end;
   }
   return pieces;
@@ -60,8 +63,8 @@ export function chunkSections(sections: TextSection[], maxTokens: number) {
       const text = normalize(row);
       if (text.length > 100_000) throw new ParseError("TEXT_LIMIT");
       const parts = splitRow(text);
-      for (const part of parts) {
-        const tokens = countTokens(part) + 1;
+      for (const { text: part, tokens: partTokens } of parts) {
+        const tokens = partTokens + 1;
         extractedTokens += tokens;
         if (extractedTokens > maxTokens) throw new ParseError("TEXT_LIMIT");
         if (group.length && (groupTokens + tokens > target || parts.length > 1)) {

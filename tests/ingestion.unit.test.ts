@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { configSchema } from "@doclens/core/config";
 import { chunkSections } from "../apps/worker/src/chunk.js";
 import { extract } from "../apps/worker/src/parser.js";
-import { fixtures, longPdf, table } from "./fixtures/documents.js";
+import { fixtures, longPdf, pdf, table } from "./fixtures/documents.js";
 
 const settings = configSchema.parse({ DATABASE_URL: "postgresql://example.test/doclens_test" });
 
@@ -23,6 +23,17 @@ describe("document parsing", () => {
     expect(result.chunks).toContainEqual(expect.objectContaining({
       page: 1, text: "Item | Mass (kg) | Fee (USD)\nAtlas unit | 18 | 450\nBeacon unit | 9 | 220\nComet unit | 27 | 780",
     }));
+  });
+
+  it("groups fragmented text on the same page and preserves its visible row order", async () => {
+    const bytes = pdf([[{ text: "Project overview", y: 760 }, { text: "Status", y: 726 },
+      { text: "Green", x: 312, y: 726 }, { text: "Review begins Monday.", y: 698 }],
+    [{ text: "Appendix starts here." }]]);
+    const result = await extract(bytes, "application/pdf", settings);
+    expect(result.chunks.map(({ page, text }) => ({ page, text }))).toEqual([
+      { page: 1, text: "Project overview\nStatus | Green\nReview begins Monday." },
+      { page: 2, text: "Appendix starts here." },
+    ]);
   });
 
   it("I04: fails corrupt and blank PDFs, reports skipped pages and rejects text above limits", async () => {

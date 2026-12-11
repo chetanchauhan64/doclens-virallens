@@ -86,3 +86,9 @@ The regression ran against a disposable pgvector database using a synthetic PDF.
 A disposable API and pgvector run indexed a synthetic 36-page PDF. The first Gemini batch of 32 succeeded, an injected rate limit interrupted the second batch, and the four remaining vectors succeeded on retry with the same model. The PDF reached `ready`. The API integration tests also verified that each physical page was indexed once.
 
 Before the sign-in change, two successful hosted login handlers took 1.08 and 1.42 seconds. The sign-in page now starts readiness checks as it loads, and session rotation uses one database statement after password verification. The browser regression delayed readiness and confirmed that credentials were submitted exactly once after the backend was ready. The free Render service can still require a wake-up after inactivity.
+
+## PDF indexing follow-up
+
+Render recorded a Gemini HTTP 429 with a zero retry delay after several successful embedding batches. The worker now uses its existing cooldown when a throttle provides no positive delay. The parser combines adjacent PDF text fragments on the same page, keeps recognized table groups and text columns separate, and reuses embeddings for exact duplicate passages within a job while retaining each citation locator.
+
+A three-page reproduction parsed in 29.5 seconds before the change and 24.5 seconds after it in a network-disabled container limited to 0.1 CPU and 512 MB. The number of distinct embedding inputs fell from 53 to 8. This was an extraction benchmark. Provider calls, queue time, and database writes add to deployed indexing time.

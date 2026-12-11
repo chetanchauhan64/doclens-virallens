@@ -103,3 +103,21 @@ it("retries a throttled batch in place and publishes every PDF page once", async
   const { rows } = await env.db.query("SELECT page_number FROM chunks WHERE owner_id=$1 AND document_id=$2 ORDER BY ordinal", [owner.id,id]);
   expect(rows.map(({ page_number }) => page_number)).toEqual(Array.from({ length: 36 }, (_, index) => index + 1));
 });
+
+it("embeds identical text once and keeps each physical PDF page searchable", async () => {
+  const owner = await account("duplicate-passages");
+  const text = "This instruction is printed on two pages.";
+  const response = await upload(owner.cookie, pdf([[{ text }], [{ text }]]), "instructions.pdf", "application/pdf").expect(202);
+  const job = await claim(env.db);
+  if (!job) throw new Error("No job claimed for the duplicate passages");
+  const ai = testAi();
+  const inputs: string[] = [];
+  expect(await processJob(env.db, env.settings, { ...ai, async embed(texts, signal, purpose) {
+    inputs.push(...texts);
+    return ai.embed(texts, signal, purpose);
+  } }, job)).toBe(true);
+  expect(inputs).toEqual([text]);
+  const { rows } = await env.db.query("SELECT page_number,text FROM chunks WHERE owner_id=$1 AND document_id=$2 ORDER BY ordinal",
+    [owner.id, response.body.document.id]);
+  expect(rows).toEqual([{ page_number: 1, text }, { page_number: 2, text }]);
+});

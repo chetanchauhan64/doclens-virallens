@@ -62,17 +62,18 @@ function sectionsForPage(items: Item[], page: number) {
     }
     const hasNumericCells = band.slice(1).some((line) => line.slice(1).some((cell) => /\d/.test(cell.text)));
     const join = (line: Piece[]) => line.map((cell) => cell.text).join(" | ");
-    emitPlain();
     if (band.length > 1 && hasNumericCells && !row.slice(1).some((cell) => /^\p{Sc}?\s*\d/u.test(cell.text))) {
+      emitPlain();
       sections.push({ page, header: join(row), rows: band.slice(1).map(join) });
     } else if (band.length > 1 && !hasNumericCells) {
+      emitPlain();
       uncertain = true;
       for (let column = 0; column < row.length; column++) {
         sections.push({ page, rows: band.map((line) => line[column]!.text) });
       }
     } else {
       uncertain = true;
-      sections.push({ page, rows: band.map(join) });
+      plain.push(...band.map(join));
     }
     i += band.length;
   }

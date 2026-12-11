@@ -111,19 +111,26 @@ export async function processJob(db: Database, config: Config, ai: Ai, job: Job,
       WHERE d.owner_id=$1 AND j.id=$2 AND d.id=$3 AND d.version=$4 AND j.lease_token=$5 AND j.lease_until > clock_timestamp()`,
     [...parameters(job)]);
     if (!file) return false;
+    const started = performance.now();
     const parsed = await extract(file.content, file.mime, config, signal);
-    const vectors: ReturnType<typeof sqlVector>[] = [];
-    for (let offset = 0; offset < parsed.chunks.length; offset += 32) {
+    const parsedAt = performance.now();
+    const uniqueText = [...new Set(parsed.chunks.map(({ text }) => text))];
+    const vectors = new Map<string, ReturnType<typeof sqlVector>>();
+    for (let offset = 0; offset < uniqueText.length; offset += 32) {
       signal.throwIfAborted();
       if (!await heartbeat(db, job)) return false;
-      const batch = parsed.chunks.slice(offset, offset + 32);
-      const text = batch.map((chunk) => chunk.text);
-      const embeddings = await retryProvider(() => ai.embed(text, signal), signal, embeddingRetry);
+      const batch = uniqueText.slice(offset, offset + 32);
+      const embeddings = await retryProvider(() => ai.embed(batch, signal), signal, embeddingRetry);
       if (embeddings.length !== batch.length) throw new ProviderError(false);
-      vectors.push(...embeddings.map(sqlVector));
+      for (const [index, text] of batch.entries()) vectors.set(text, sqlVector(embeddings[index]));
     }
     signal.throwIfAborted();
-    return await publish(db, job, parsed, vectors);
+    const embeddedAt = performance.now();
+    const published = await publish(db, job, parsed, parsed.chunks.map(({ text }) => vectors.get(text)!));
+    if (published && config.TELEMETRY_ENABLED) console.info(JSON.stringify({ event: "ingestion_complete", pages: parsed.pageCount,
+      chunks: parsed.chunks.length, uniqueTexts: uniqueText.length, parseMs: Math.round(parsedAt - started),
+      embedMs: Math.round(embeddedAt - parsedAt), publishMs: Math.round(performance.now() - embeddedAt) }));
+    return published;
   } catch (error) {
     if (lease.signal.aborted || stop?.aborted) return false;
     if (deadline.aborted) {
