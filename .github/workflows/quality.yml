@@ -1,0 +1,48 @@
+name: Quality checks
+
+'on':
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      NEXT_TELEMETRY_DISABLED: '1'
+      TEST_DATABASE_URL: postgresql://doclens:doclens-ci@127.0.0.1:5432/doclens_test
+    services:
+      postgres:
+        image: pgvector/pgvector:0.8.2-pg17-bookworm
+        env:
+          POSTGRES_USER: doclens
+          POSTGRES_PASSWORD: doclens-ci
+          POSTGRES_DB: doclens_test
+        ports:
+          - '5432:5432'
+        options: >-
+          --health-cmd "pg_isready -U doclens -d doclens_test"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run typecheck
+      - run: npm run test:unit
+      - run: npm run test:integration
+      - run: npm run build -w @doclens/web
+      - run: npx playwright install --with-deps chromium
+      - run: npm run test:e2e
+      - run: npm run eval -- --fixture
