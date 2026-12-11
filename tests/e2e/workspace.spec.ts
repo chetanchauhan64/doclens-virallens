@@ -48,6 +48,35 @@ test("auth forms keep credentials out of URLs without JavaScript", async ({ brow
   }
 });
 
+test("sign-in starts the backend before submitting credentials", async ({ page, request, baseURL }) => {
+  const email = "warmup@example.test";
+  const password = "a disposable testing password";
+  expect((await request.post("/api/v1/auth/signup", { headers: { Origin: baseURL! }, data: { email, password } })).status()).toBe(201);
+  let releaseBackend!: () => void;
+  const ready = new Promise<void>((resolve) => { releaseBackend = resolve; });
+  await page.route("**/api/health/ready", async (route) => {
+    await ready;
+    await route.continue();
+  });
+  let submissions = 0;
+  page.on("request", (outgoing) => {
+    if (new URL(outgoing.url()).pathname === "/api/v1/auth/login") submissions++;
+  });
+  try {
+    await Promise.all([page.waitForRequest("**/api/health/ready"), page.goto("/login")]);
+    await page.getByLabel("Email").fill(email);
+    await page.getByLabel("Password").fill(password);
+    await page.getByRole("button", { name: "Sign in", exact: true }).click();
+    await expect(page.getByRole("button", { name: "Connecting…" })).toBeDisabled();
+    expect(submissions).toBe(0);
+    releaseBackend();
+    await expect(page).toHaveURL(/\/app$/);
+    expect(submissions).toBe(1);
+  } finally {
+    releaseBackend();
+  }
+});
+
 test("E01/D04: signup, check citations, replace and delete across tabs", async ({ page, context, browser }) => {
   await signup(page, "browser-owner@example.test");
   await upload(page, "agreement.pdf", policy(30));

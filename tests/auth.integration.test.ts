@@ -31,10 +31,13 @@ it("A01: normalizes signup, stores a hashed token and revokes it on logout", asy
 it("A02 and S05: blocks invalid origins, invalid sessions and repeated login attempts", async () => {
   const email = "account-b@example.test";
   await request(app).post("/api/v1/auth/signup").set("Origin", "https://unrelated.example").send({ email, password }).expect(403);
-  await request(app).post("/api/v1/auth/signup").set("Origin", origin).send({ email, password }).expect(201);
+  const signup = await request(app).post("/api/v1/auth/signup").set("Origin", origin).send({ email, password }).expect(201);
+  const [previous] = signup.get("Set-Cookie") as unknown as string[];
   await request(app).post("/api/v1/auth/signup").set("Origin", origin).send({ email: email.toUpperCase(), password }).expect(409);
-  const login = await request(app).post("/api/v1/auth/login").set("Origin", origin).send({ email, password }).expect(200);
+  const login = await request(app).post("/api/v1/auth/login").set("Origin", origin).set("Cookie", previous!).send({ email, password }).expect(200);
   const [cookie] = login.get("Set-Cookie") as unknown as string[];
+  await request(app).get("/api/v1/auth/me").set("Cookie", previous!).expect(401);
+  await request(app).get("/api/v1/auth/me").set("Cookie", cookie!).expect(200);
   await env.db.query("UPDATE sessions SET expires_at=now() - interval '1 second' WHERE user_id=$1", [login.body.id]);
   await request(app).get("/api/v1/auth/me").set("Cookie", cookie!).expect(401);
   for (let index = 0; index < 7; index++) {

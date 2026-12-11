@@ -2,7 +2,7 @@ import { createHash, randomBytes } from "node:crypto";
 import argon2 from "argon2";
 import { Router, type Request, type RequestHandler, type Response } from "express";
 import { credentials, type User } from "@doclens/shared";
-import { transaction, type Database } from "@doclens/core/db";
+import type { Database } from "@doclens/core/db";
 import { ApiError, limit, requireJson, signedIn, unauthorized, visitorRateKey } from "../middleware/http.js";
 
 const options = { type: argon2.argon2id, memoryCost: 19456, timeCost: 2, parallelism: 1 } as const;
@@ -54,12 +54,10 @@ export function authRoutes(db: Database, secure: boolean, trustWeb: boolean) {
   async function establish(req: Request, res: Response, row: UserRow, status: number) {
     const token = randomBytes(32).toString("base64url");
     const previous = cookieToken(req);
-    await transaction(db, async (client) => {
-      if (previous) await client.query("DELETE FROM sessions WHERE token_hash = $1", [tokenHash(previous)]);
-      await client.query("DELETE FROM sessions WHERE user_id = $1 AND expires_at <= now()", [row.id]);
-      await client.query("INSERT INTO sessions(user_id, token_hash, expires_at) VALUES ($1,$2,now() + $3 * interval '1 day')",
-        [row.id, tokenHash(token), sessionDays]);
-    });
+    await db.query(`WITH revoked AS (
+      DELETE FROM sessions WHERE token_hash = $4 OR (user_id = $1 AND expires_at <= now())
+    ) INSERT INTO sessions(user_id, token_hash, expires_at) VALUES ($1,$2,now() + $3 * interval '1 day')`,
+    [row.id, tokenHash(token), sessionDays, previous ? tokenHash(previous) : null]);
     res.cookie(cookieName, token, { ...cookie, maxAge: sessionDays * 24 * 60 * 60_000 });
     res.status(status).json(publicUser(row));
   }
