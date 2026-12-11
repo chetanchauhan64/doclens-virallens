@@ -36,7 +36,7 @@ export function AuthForm({ signup }: { signup: boolean }) {
     <section className="auth-card">
       <h1>{signup ? "Create your account" : "Welcome back"}</h1>
       <p>{signup ? "Start a private workspace for your documents." : "Sign in to your document workspace."}</p>
-      <form onSubmit={submit}>
+      <form method="post" onSubmit={submit}>
         <label htmlFor="email">Email</label>
         <input name="email" id="email" type="email" autoComplete="email" required maxLength={254} placeholder="you@example.com" />
         <label htmlFor="password">Password</label>

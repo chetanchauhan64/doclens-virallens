@@ -28,6 +28,26 @@ async function ask(page: Page, question: string) {
   await page.getByRole("button", { name: "Send question" }).click();
 }
 
+test("auth forms keep credentials out of URLs without JavaScript", async ({ browser, baseURL }) => {
+  const context = await browser.newContext({ baseURL, javaScriptEnabled: false });
+  try {
+    const page = await context.newPage();
+    for (const path of ["/signup", "/login"]) {
+      await page.goto(path);
+      await page.getByLabel("Email").fill("unhydrated@example.test");
+      await page.getByLabel("Password").fill("a disposable testing password");
+      const [submission] = await Promise.all([
+        page.waitForRequest((request) => request.isNavigationRequest() && new URL(request.url()).pathname === path),
+        page.getByRole("button", { name: path === "/signup" ? "Create account" : "Sign in", exact: true }).click(),
+      ]);
+      expect(submission.method()).toBe("POST");
+      expect(new URL(submission.url()).search).toBe("");
+    }
+  } finally {
+    await context.close();
+  }
+});
+
 test("E01/D04: signup, check citations, replace and delete across tabs", async ({ page, context, browser }) => {
   await signup(page, "browser-owner@example.test");
   await upload(page, "agreement.pdf", policy(30));
