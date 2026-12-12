@@ -417,4 +417,4 @@ December 11, 2026. The project has a three-pane DocLens workspace with sources, 
 
 Compose startup, the automated regression suites, upload acknowledgement, and the deterministic evaluation were verified. The earlier OpenAI evaluation reached the embedding endpoint and stopped at HTTP 429 `AI_QUOTA`. The Gemini integration subsequently passed a live Compose smoke test with an indexed PDF and a verified table citation. The broader Gemini fixture evaluation recorded four expected outcomes across six attempted questions. One upstream availability error and one conservative abstention on a partial question remain documented. The README, evaluation report, AI usage record, and captioned demo are ready for submission with the Git history.
 
-[Evaluation and live-run details](docs/evaluation.md) · [Submission demo](docs/demo.md)
+[Evaluation and live-run details](docs/evaluation.md) · [Watch the submission demo](https://doclens-virallens.vercel.app/demo)

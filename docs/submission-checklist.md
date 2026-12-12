@@ -27,4 +27,4 @@ PASS records behavior verified on the available cases. The [evaluation report](e
 | A way to run the app | [Quick start](../README.md#quick-start) documents one Compose command after environment setup. An isolated build exercised PostgreSQL, migrations, the API, worker, and frontend. | PASS |
 | README | [README](../README.md), [architecture](architecture.md), [security](security.md), and [engineering decisions](decisions.md) explain running, design, trade-offs, exclusions, and risks. | PASS |
 | AI setup and one observed mistake | [AGENTS.md](../AGENTS.md), [PRD.md](../PRD.md), and [AI usage](ai-usage.md) preserve the actual instructions and regression evidence. | PASS |
-| Short demo and decision to defend | The [84-second recording](demo.webm) uses live Gemini requests and synthetic files. It closes with the corpus revision decision. [Recording notes](demo.md) | PASS |
+| Short demo and decision to defend | The [84-second recording](https://doclens-virallens.vercel.app/demo) uses live Gemini requests and synthetic files. It closes with the corpus revision decision. [Recording notes](demo.md) | PASS |

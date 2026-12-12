@@ -4,9 +4,13 @@ DocLens is a private workspace for asking questions about documents. Upload a te
 
 Built for the ViralLens take-home with TypeScript, Next.js, Tailwind CSS, Express, PostgreSQL, and pgvector. DocLens implements its retrieval and citation pipeline directly with PostgreSQL, PDF.js, and provider APIs.
 
-[Live application](https://doclens-virallens.vercel.app/) · [Demo walkthrough](docs/demo.md) · [Architecture and API](docs/architecture.md) · [Evaluation](docs/evaluation.md) · [Submission checklist](docs/submission-checklist.md)
+## Live Demo
 
-![DocLens workspace showing the source library, a cited answer, and the private research desk](docs/workspace.png)
+[Live Application](https://doclens-virallens.vercel.app/) · [Watch Demo Video](https://doclens-virallens.vercel.app/demo) · 84 seconds
+
+[![Watch the DocLens demo. The workspace preview shows the source library, a cited answer, and the research desk.](docs/workspace.png)](https://doclens-virallens.vercel.app/demo)
+
+[Architecture and API](docs/architecture.md) · [Evaluation](docs/evaluation.md) · [Submission checklist](docs/submission-checklist.md)
 
 ## Quick start
 
@@ -162,4 +166,4 @@ Each image has a `latest` tag and a tag for the full commit SHA. The services im
 | [Architecture and API](docs/architecture.md) | Service responsibilities, request boundaries, and route reference |
 | [Security](docs/security.md) and [engineering decisions](docs/decisions.md) | Controls, residual risks, and trade-offs |
 | [AI usage](docs/ai-usage.md) and [engineering instructions](AGENTS.md) | Agent workflow, observed mistakes, fixes, and verification |
-| [Demo walkthrough](docs/demo.md) | A captioned live Gemini recording and reproduction instructions |
+| [Recording notes](docs/demo.md) | Walkthrough details, source recording, and reproduction instructions |

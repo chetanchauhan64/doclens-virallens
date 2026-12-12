@@ -59,7 +59,7 @@ The audit used a temporary export of the Git tree, a disposable PostgreSQL 17/pg
 
 Provider keys and database credentials were absent from the web container environment. The API and worker agreed on `gemini-3.1-flash-lite` and `gemini-embedding-2` at 1,536 dimensions. Redacted Gitleaks checks covered reachable history and staged changes. A complementary scan checked file blobs and built browser assets against credential patterns and the configured local secret values.
 
-Both fresh attempts at the live walkthrough indexed the synthetic table PDF and returned HTTP 503 on the first chat question. In a diagnostic run, direct Gemini generation returned 200, and query embedding, retrieval, and answer generation all completed. The call to verify the evidence hit its 30-second provider deadline, and the retry exhausted the overall 45-second answer deadline. DocLens surfaced the failure without publishing an unchecked answer. The earlier successful live recording remains available. [Live recording](demo.md)
+Both fresh attempts at the live walkthrough indexed the synthetic table PDF and returned HTTP 503 on the first chat question. In a diagnostic run, direct Gemini generation returned 200, and query embedding, retrieval, and answer generation all completed. The call to verify the evidence hit its 30-second provider deadline, and the retry exhausted the overall 45-second answer deadline. DocLens surfaced the failure without publishing an unchecked answer. The earlier successful live recording remains available. [Live recording](https://doclens-virallens.vercel.app/demo)
 
 ## Publication verification
 
@@ -73,7 +73,7 @@ The sanitized checkout passed lint, type checking, its production build, 14 unit
 | Unsupported question | HTTP 503 at 53.4 seconds in the browser and again at 34.3 seconds in a focused API recheck. The second failed attempt left the conversation empty. These calls establish safe failure behavior during provider trouble. The deterministic abstention suite and the prior live recording completed successfully. |
 | Replacement and deletion | HTTP 200 in 43.3 seconds with the 520 USD claim and a version 2, page 1 citation. Deletion returned HTTP 404 on subsequent reads of the stored file and dependent chat. |
 
-The submitted 84-second demo was recorded before the timeout change. The update changes retry behavior during slow provider calls, and the recorded product flow still applies. A local review covered the workspace image and 120 sampled frames from all three historical demo recordings. [Demo walkthrough](demo.md)
+The submitted 84-second demo was recorded before the timeout change. The update changes retry behavior during slow provider calls, and the recorded product flow still applies. A local review covered the workspace image and 120 sampled frames from all three historical demo recordings. [Watch the demo](https://doclens-virallens.vercel.app/demo)
 
 ## Gemini fallback verification
 

@@ -1,6 +1,8 @@
 # DocLens demo
 
-[Watch the 84-second walkthrough](demo.webm) or [view the workspace preview](workspace.png).
+[Watch the 84-second walkthrough](https://doclens-virallens.vercel.app/demo)
+
+[Download the original WebM recording](https://raw.githubusercontent.com/chetanchauhan64/doclens-virallens/main/docs/demo.webm) · [View the workspace preview](workspace.png)
 
 The captioned recording uses live Gemini requests and synthetic PDFs in an isolated local DocLens stack. It shows signup, table indexing, citation inspection, saving an answer to the research desk, and abstention on an unsupported question. It then replaces the rates sheet and verifies that the cited Atlas fee changes from 450 USD to 520 USD before deleting the document.
 
