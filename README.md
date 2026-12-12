@@ -4,7 +4,7 @@ DocLens is a private workspace for asking questions about documents. Upload a te
 
 Built for the ViralLens take-home with TypeScript, Next.js, Tailwind CSS, Express, PostgreSQL, and pgvector. DocLens implements its retrieval and citation pipeline directly with PostgreSQL, PDF.js, and provider APIs.
 
-[Demo walkthrough](docs/demo.md) · [Architecture and API](docs/architecture.md) · [Evaluation](docs/evaluation.md) · [Submission checklist](docs/submission-checklist.md)
+[Live application](https://doclens-virallens.vercel.app/) · [Demo walkthrough](docs/demo.md) · [Architecture and API](docs/architecture.md) · [Evaluation](docs/evaluation.md) · [Submission checklist](docs/submission-checklist.md)
 
 ![DocLens workspace showing the source library, a cited answer, and the private research desk](docs/workspace.png)
 
